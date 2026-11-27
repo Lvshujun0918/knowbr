@@ -278,7 +278,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
 
         <div class="card">
           <h2 class="card__title">获取提示</h2>
-          <p class="side-note">提示逐级加深：先观察方向，再概念解释，最后局部示例。每级提示都会说明针对哪个知识点，并避开你已经掌握的内容。</p>
+          <p class="side-note">一级只指观察方向，二级讲概念，三级才给局部示例。每条提示都会写清它针对哪个知识点，你已经掌握的部分不会再问。</p>
           <div class="stack">
             <button type="button" class="btn btn--secondary btn--block" :disabled="busy" @click="requestHint(1)">
               {{ hintPending === 1 ? '正在获取…' : '给我一级提示' }}
@@ -297,7 +297,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
 
         <div class="card">
           <h2 class="card__title">下一步</h2>
-          <p class="side-note">觉得自己已经想清楚后，进入迁移测试：一道新的情境题，先独立作答。</p>
+          <p class="side-note">想清楚之后再做迁移测试：换一个新情境的题，先自己写。</p>
           <button type="button" class="btn btn--primary btn--block" :disabled="busy" @click="enterTransfer">
             {{ transferPending ? '正在生成迁移题…' : '进入迁移测试' }}
           </button>

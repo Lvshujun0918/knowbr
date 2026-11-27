@@ -77,7 +77,7 @@ const busy = computed(() => pending.value !== '')
   <section class="panel" aria-label="迁移测试">
     <div v-if="!transfer" class="card state-card">
       <p class="state-block__message">
-        迁移测试会给出一道与本次学习目标相关、但情境不同的新题目。先独立作答，提交后才能看到评分依据与参考答案。
+        迁移测试换一个新情境出题，考的还是这次的学习目标。先自己写，提交后才能看到评分依据和参考答案。
       </p>
       <button type="button" class="btn btn--primary" :disabled="busy" @click="startQuestion">
         {{ pending === 'question' ? '正在生成迁移题…' : '生成迁移题' }}

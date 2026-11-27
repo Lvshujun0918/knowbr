@@ -222,7 +222,7 @@ function clearAll(): void {
 async function submit(): Promise<void> {
   submitError.value = ''
   if (form.studentInitialExplanation.trim() === '') {
-    submitError.value = '请先填写“学生自己的实验解释”（必填）。系统需要基于你自己的判断来诊断，而不是替你判断。'
+    submitError.value = '请先填写“学生自己的实验解释”（必填）。诊断的依据是你自己写的判断，系统不会替你下结论。'
     return
   }
   if (validateTimer) clearTimeout(validateTimer)
@@ -395,7 +395,7 @@ const matrixStateText = computed(() => {
             placeholder="用你自己的话说明：你认为实验结果怎么样？依据是什么？"
             aria-required="true"
           ></textarea>
-          <p class="field__hint">系统基于你自己的判断来诊断，而不是替你判断。</p>
+          <p class="field__hint">诊断依据是你自己写的判断，系统不会替你下结论。</p>
         </div>
         <div class="field">
           <label class="field__label" for="f-question">当前最困惑的问题</label>

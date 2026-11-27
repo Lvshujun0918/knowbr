@@ -71,7 +71,7 @@ function masteryKind(status: string): 'success' | 'warning' | 'danger' | 'neutra
         <div v-if="diagnosis.claims && diagnosis.claims.length > 0" class="card">
           <h2 class="card__title">逐条主张诊断</h2>
           <p class="card__desc">
-            系统把你的解释拆成独立主张分别判断，并给出各自的证据、理由、证据边界与追问；没有讨论到的知识点不会被当作未掌握。
+            系统把你的解释拆成一条条主张分别判断，每条都写清依据、理由、证据边界和下一步追问。你没提到的知识点不算没掌握。
           </p>
           <ol class="claim-list">
             <li v-for="c in diagnosis.claims" :key="c.id" class="claim-list__item">

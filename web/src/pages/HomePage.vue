@@ -39,9 +39,9 @@ async function tryDemo(): Promise<void> {
     <section class="hero">
       <div class="hero__main">
         <p class="hero__course">{{ meta?.course ?? '《人工智能基础（A）》' }}</p>
-        <h1 class="hero__title">{{ meta?.productName ?? '知行桥——人工智能基础课程教学衔接智能体' }}</h1>
+        <h1 class="hero__title">{{ meta?.productName ?? '知行桥 · 人工智能基础课程教学衔接智能体' }}</h1>
         <p class="hero__tagline">
-          {{ meta?.tagline ?? '以实验结果为证据，通过诊断、分层提示和迁移检验，帮助学生真正理解人工智能实验。' }}
+          {{ meta?.tagline ?? '先看学生提交的实验材料找问题，逐级给提示，再用一道新情境题看是否真的弄懂。' }}
         </p>
         <div class="hero__actions">
           <RouterLink to="/submit" class="btn btn--primary btn--lg">开始学习诊断</RouterLink>
@@ -93,16 +93,16 @@ async function tryDemo(): Promise<void> {
 
     <section class="home-grid">
       <div class="card">
-        <h2 class="card__title">它如何工作</h2>
+        <h2 class="card__title">它能做什么</h2>
         <ul class="list">
-          <li><strong>以证据诊断</strong>：诊断引用你提交的混淆矩阵、指标与解释，不凭空猜测。</li>
-          <li><strong>以提示促学</strong>：先给观察方向，再给概念解释，最后才给局部示例，而不是直接给答案。</li>
-          <li><strong>以迁移验证</strong>：用一道新情境题检验是否真正理解，先作答，再看参考答案。</li>
-          <li><strong>以反馈衔接教学</strong>：把误区、提示轨迹与迁移表现整理为教师可用的学习反馈。</li>
+          <li>诊断会引用你提交的混淆矩阵、指标和解释，你没提供过的数值不会自己冒出来。</li>
+          <li>提示分三级，先指观察方向，再讲概念，最后才给局部示例。</li>
+          <li>迁移测试换一个新情境出题，先作答，再看参考答案。</li>
+          <li>一轮走完生成学习反馈，教师视图能看到摘要、共性问题和你用过的提示。</li>
         </ul>
       </div>
       <div class="card">
-        <h2 class="card__title">诚实声明</h2>
+        <h2 class="card__title">开始前需要知道的几件事</h2>
         <ul class="list">
           <li v-for="(line, i) in meta?.honesty ?? []" :key="i">{{ line }}</li>
         </ul>
