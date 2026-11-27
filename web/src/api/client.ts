@@ -14,6 +14,7 @@ import type {
   Submission,
   SummaryResponse,
   TeacherOverviewResponse,
+  TeacherReviewResponse,
   TransferCompleteResponse,
   TransferQuestionResponse,
   TransferResponse,
@@ -145,6 +146,18 @@ export const api = {
   getSummary: (id: string) => request<SummaryResponse>(`/api/sessions/${encodeURIComponent(id)}/summary`),
 
   getTeacherOverview: () => request<TeacherOverviewResponse>('/api/teacher/overview'),
+
+  // 教师复核：只保存人工结论与备注，不改动机器诊断。
+  saveTeacherReview: (id: string, verdict: string, note: string) =>
+    request<TeacherReviewResponse>(`/api/teacher/records/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ verdict, note }),
+    }),
+
+  clearTeacherReview: (id: string) =>
+    request<{ ok: boolean; recordId: string }>(`/api/teacher/records/${encodeURIComponent(id)}/review`, {
+      method: 'DELETE',
+    }),
 }
 
 /** 导出下载地址（浏览器直接触发下载）。 */

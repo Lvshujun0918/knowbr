@@ -108,6 +108,12 @@ select {
   min-height: 3em;
 }
 
+/* 下拉框与文本框同字体、同基线，避免粗细不一 */
+select.input {
+  font: inherit;
+  line-height: 1.5;
+}
+
 .textarea--mono,
 .input--mono {
   font-family: var(--font-mono);

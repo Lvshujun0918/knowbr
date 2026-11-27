@@ -223,6 +223,17 @@ async function copyFeedback(): Promise<void> {
             <h2 class="card__title">教师摘要</h2>
             <p class="side-note side-note--pre">{{ summary.teacherSummary }}</p>
           </div>
+
+          <div v-if="session.teacherReview" class="card">
+            <h2 class="card__title">教师复核</h2>
+            <div class="tag-row">
+              <span class="tag tag--category">{{ session.teacherReview.verdictLabel }}</span>
+              <span class="tag tag--neutral">{{ formatDateTime(session.teacherReview.updatedAt) }}</span>
+            </div>
+            <p v-if="session.teacherReview.note" class="side-note side-note--pre">{{ session.teacherReview.note }}</p>
+            <p v-else class="side-note">教师没有写备注。</p>
+            <p class="side-note">复核只记录教师对诊断的判断，机器诊断内容原样保留。</p>
+          </div>
           <div class="card">
             <h2 class="card__title">诚实说明</h2>
             <p class="side-note">运行模式：{{ summary.modeLabel }}；大模型实际参与：{{ summary.llmUsed ? '是（仅组织语言，不改动计算结果）' : '否' }}</p>

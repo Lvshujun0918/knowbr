@@ -466,6 +466,15 @@ export interface Session {
   mainIssue: string
   categories: string[]
   transferScore: number
+  teacherReview?: TeacherReview
+}
+
+/** 教师对系统诊断的人工复核结论，没有复核时整个字段缺席。 */
+export interface TeacherReview {
+  verdict: string
+  verdictLabel: string
+  note: string
+  updatedAt: string
 }
 
 export interface RecordDTO {
@@ -489,6 +498,7 @@ export interface RecordDTO {
   transferScore: number
   transferMaxScore: number
   teacherIntervention: boolean
+  teacherReview?: TeacherReview
 }
 
 export interface SessionListStorage {
@@ -520,6 +530,26 @@ export interface TeacherCounts {
   total: number
   real: number
   demo: number
+}
+
+/** 按任务类型汇总的本机记录统计，数字全部来自实际记录。 */
+export interface TeacherTaskStat {
+  code: string
+  label: string
+  records: number
+  demo: number
+  hintUsed: number
+  avgTopHintLevel: number
+  transferScored: number
+  avgTransferRate: number
+  intervention: number
+  reviewed: number
+}
+
+/** 复核结论选项，标签由服务端给出，前后端不各写一份。 */
+export interface TeacherVerdictOption {
+  code: string
+  label: string
 }
 
 /* ---------------- 接口响应 ---------------- */
@@ -646,6 +676,14 @@ export interface TeacherOverviewResponse {
   commonIssues: CommonIssue[]
   note: string
   counts: TeacherCounts
+  byTaskType: TeacherTaskStat[]
+  reviewOptions: TeacherVerdictOption[]
+}
+
+export interface TeacherReviewResponse {
+  ok: boolean
+  recordId: string
+  review: TeacherReview
 }
 
 export interface DeleteResponse {

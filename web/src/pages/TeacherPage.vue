@@ -2,18 +2,30 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api, exportUrl } from '../api/client'
-import type { CommonIssue, TeacherCounts, TeacherRecord } from '../types'
-import { copyText, errorMessage, formatDateTime } from '../lib/utils'
+import type { CommonIssue, TeacherCounts, TeacherRecord, TeacherTaskStat, TeacherVerdictOption } from '../types'
+import { copyText, errorMessage, formatDateTime, pct } from '../lib/utils'
 import AlertBox from '../components/AlertBox.vue'
 import StateBlock from '../components/StateBlock.vue'
 
 const records = ref<TeacherRecord[]>([])
 const commonIssues = ref<CommonIssue[]>([])
 const counts = ref<TeacherCounts | null>(null)
+const byTaskType = ref<TeacherTaskStat[]>([])
+const reviewOptions = ref<TeacherVerdictOption[]>([])
 const note = ref('')
 const loading = ref(true)
 const loadError = ref('')
 const copiedId = ref('')
+
+/** 每条记录正在编辑的复核草稿，按记录 ID 存放。 */
+interface ReviewDraft {
+  verdict: string
+  note: string
+}
+const reviewDraft = ref<Record<string, ReviewDraft>>({})
+const reviewSaving = ref('')
+const reviewErrors = ref<Record<string, string>>({})
+const reviewMessages = ref<Record<string, string>>({})
 
 const titleById = computed(() => {
   const m = new Map<string, string>()
@@ -21,15 +33,30 @@ const titleById = computed(() => {
   return m
 })
 
-async function load(): Promise<void> {
-  loading.value = true
+/** 用服务端返回的记录重建复核草稿：已复核过的记录带出上次的结论与备注。 */
+function seedDrafts(list: TeacherRecord[]): void {
+  const next: Record<string, ReviewDraft> = {}
+  for (const item of list) {
+    next[item.record.id] = {
+      verdict: item.record.teacherReview?.verdict ?? reviewOptions.value[0]?.code ?? 'agree',
+      note: item.record.teacherReview?.note ?? '',
+    }
+  }
+  reviewDraft.value = next
+}
+
+async function load(silent = false): Promise<void> {
+  if (!silent) loading.value = true
   loadError.value = ''
   try {
     const res = await api.getTeacherOverview()
     records.value = res.records
     commonIssues.value = res.commonIssues
     counts.value = res.counts
+    byTaskType.value = res.byTaskType ?? []
+    reviewOptions.value = res.reviewOptions ?? []
     note.value = res.note
+    seedDrafts(res.records)
   } catch (err) {
     loadError.value = errorMessage(err)
   } finally {
@@ -48,19 +75,59 @@ async function copySummary(item: TeacherRecord): Promise<void> {
   }
 }
 
-onMounted(load)
+async function saveReview(item: TeacherRecord): Promise<void> {
+  const id = item.record.id
+  const draft = reviewDraft.value[id]
+  if (!draft) return
+  reviewSaving.value = id
+  reviewErrors.value = { ...reviewErrors.value, [id]: '' }
+  reviewMessages.value = { ...reviewMessages.value, [id]: '' }
+  try {
+    const res = await api.saveTeacherReview(id, draft.verdict, draft.note)
+    reviewMessages.value = {
+      ...reviewMessages.value,
+      [id]: `已保存：${res.review.verdictLabel}（${formatDateTime(res.review.updatedAt)}）`,
+    }
+    // 复核会影响统计里的「已复核」计数，保存后静默刷新一次。
+    await load(true)
+  } catch (err) {
+    reviewErrors.value = { ...reviewErrors.value, [id]: errorMessage(err) }
+  } finally {
+    reviewSaving.value = ''
+  }
+}
+
+async function clearReview(item: TeacherRecord): Promise<void> {
+  const id = item.record.id
+  reviewSaving.value = id
+  reviewErrors.value = { ...reviewErrors.value, [id]: '' }
+  reviewMessages.value = { ...reviewMessages.value, [id]: '' }
+  try {
+    await api.clearTeacherReview(id)
+    reviewMessages.value = { ...reviewMessages.value, [id]: '已清除复核结论。' }
+    await load(true)
+  } catch (err) {
+    reviewErrors.value = { ...reviewErrors.value, [id]: errorMessage(err) }
+  } finally {
+    reviewSaving.value = ''
+  }
+}
+
+onMounted(() => {
+  void load()
+})
 </script>
 
 <template>
   <div class="page">
     <header class="page-head">
       <h1 class="page-title">教师视图</h1>
-      <p class="page-lead">查看已保存学习记录的结构化摘要与共性问题。</p>
+      <p class="page-lead">查看已保存学习记录的结构化摘要与共性问题，并对诊断结论做人工复核。</p>
     </header>
 
     <StateBlock v-if="loading" variant="loading" title="正在读取教师视图…" />
     <StateBlock v-else-if="loadError" variant="error" title="读取失败" :message="loadError">
-      <button type="button" class="btn btn--secondary" @click="load">重试</button>
+      <button type="button" class="btn btn--secondary" @click="load()">重试</button>
     </StateBlock>
 
     <template v-else>
@@ -98,6 +165,42 @@ onMounted(load)
         </ul>
       </section>
 
+      <section class="card" aria-labelledby="task-stats-title">
+        <h2 id="task-stats-title" class="card__title">按任务类型看本机记录</h2>
+        <p class="side-note">
+          只统计已有记录：用过提示才计入「平均最高提示等级」，作答并评过分才计入「平均得分率」，其余情况记作「—」。
+        </p>
+        <p v-if="byTaskType.length === 0" class="state-block__message">还没有记录可以按任务类型汇总。</p>
+        <div v-else class="table-scroll">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">任务类型</th>
+                <th scope="col">记录数</th>
+                <th scope="col">用过提示</th>
+                <th scope="col">平均最高提示等级</th>
+                <th scope="col">作答迁移题</th>
+                <th scope="col">平均得分率</th>
+                <th scope="col">教师介入</th>
+                <th scope="col">已复核</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="t in byTaskType" :key="t.code">
+                <th scope="row">{{ t.label }}</th>
+                <td>{{ t.records }}</td>
+                <td>{{ t.hintUsed }}</td>
+                <td>{{ t.hintUsed > 0 ? t.avgTopHintLevel.toFixed(1) : '—' }}</td>
+                <td>{{ t.transferScored }}</td>
+                <td>{{ t.transferScored > 0 ? pct(t.avgTransferRate) : '—' }}</td>
+                <td>{{ t.intervention }}</td>
+                <td>{{ t.reviewed }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <StateBlock
         v-if="records.length === 0"
         variant="empty"
@@ -115,6 +218,7 @@ onMounted(load)
               <span v-if="item.record.isDemo" class="tag tag--demo">模拟案例</span>
               <span class="tag tag--status">{{ item.record.statusLabel }}</span>
               <span v-if="item.intervention" class="tag tag--danger">建议教师介入</span>
+              <span v-if="item.record.teacherReview" class="tag tag--success">已复核</span>
             </div>
           </header>
           <dl class="kv">
@@ -141,6 +245,58 @@ onMounted(load)
             <p v-if="item.summary" class="side-note side-note--pre">{{ item.summary }}</p>
             <p v-else class="state-block__message">尚未生成学习反馈摘要（该记录可能还未完成迁移测试）。</p>
           </div>
+
+          <div class="teacher-card__review">
+            <h3 class="card__subtitle">我的复核</h3>
+            <p v-if="item.record.teacherReview" class="side-note">
+              当前结论：{{ item.record.teacherReview.verdictLabel }}（{{ formatDateTime(item.record.teacherReview.updatedAt) }}）
+            </p>
+            <p v-else class="state-block__message">还没有复核过。复核只记录你的判断，不会改动机器给出的诊断。</p>
+            <template v-if="reviewDraft[item.record.id]">
+              <div class="field">
+                <label class="field__label" :for="`review-verdict-${item.record.id}`">结论</label>
+                <select
+                  :id="`review-verdict-${item.record.id}`"
+                  v-model="reviewDraft[item.record.id].verdict"
+                  class="input"
+                >
+                  <option v-for="opt in reviewOptions" :key="opt.code" :value="opt.code">{{ opt.label }}</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field__label" :for="`review-note-${item.record.id}`">备注（选填，500 字以内）</label>
+                <textarea
+                  :id="`review-note-${item.record.id}`"
+                  v-model="reviewDraft[item.record.id].note"
+                  class="textarea"
+                  rows="2"
+                  placeholder="例如：诊断指向的问题成立，但学生已经在材料里算过逐类召回率，误判来自粘贴不完整。"
+                ></textarea>
+              </div>
+            </template>
+            <p v-if="reviewErrors[item.record.id]" class="form-error" role="alert">{{ reviewErrors[item.record.id] }}</p>
+            <p v-if="reviewMessages[item.record.id]" class="form-ok" role="status">{{ reviewMessages[item.record.id] }}</p>
+            <div class="form-actions">
+              <button
+                type="button"
+                class="btn btn--primary btn--sm"
+                :disabled="reviewSaving === item.record.id"
+                @click="saveReview(item)"
+              >
+                {{ reviewSaving === item.record.id ? '正在保存…' : '保存复核' }}
+              </button>
+              <button
+                v-if="item.record.teacherReview"
+                type="button"
+                class="btn btn--ghost btn--sm"
+                :disabled="reviewSaving === item.record.id"
+                @click="clearReview(item)"
+              >
+                清除复核
+              </button>
+            </div>
+          </div>
+
           <footer class="teacher-card__foot">
             <RouterLink :to="`/session/${item.record.id}`" class="btn btn--secondary btn--sm">查看详情</RouterLink>
             <button v-if="item.summary" type="button" class="btn btn--ghost btn--sm" @click="copySummary(item)">
