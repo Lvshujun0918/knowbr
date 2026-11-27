@@ -6,6 +6,7 @@ import type { CommonIssue, TeacherCounts, TeacherRecord, TeacherTaskStat, Teache
 import { copyText, errorMessage, formatDateTime, pct } from '../lib/utils'
 import AlertBox from '../components/AlertBox.vue'
 import StateBlock from '../components/StateBlock.vue'
+import UiSelect from '../components/ui/UiSelect.vue'
 
 const records = ref<TeacherRecord[]>([])
 const commonIssues = ref<CommonIssue[]>([])
@@ -26,6 +27,9 @@ const reviewDraft = ref<Record<string, ReviewDraft>>({})
 const reviewSaving = ref('')
 const reviewErrors = ref<Record<string, string>>({})
 const reviewMessages = ref<Record<string, string>>({})
+
+/** 复核选项转成下拉需要的结构；标签仍然来自服务端。 */
+const verdictOptions = computed(() => reviewOptions.value.map((o) => ({ value: o.code, label: o.label })))
 
 const titleById = computed(() => {
   const m = new Map<string, string>()
@@ -73,6 +77,11 @@ async function copySummary(item: TeacherRecord): Promise<void> {
       copiedId.value = ''
     }, 2500)
   }
+}
+
+function setVerdict(id: string, value: string): void {
+  const draft = reviewDraft.value[id]
+  if (draft) draft.verdict = value
 }
 
 async function saveReview(item: TeacherRecord): Promise<void> {
@@ -254,14 +263,13 @@ onMounted(() => {
             <p v-else class="state-block__message">还没有复核过。复核只记录你的判断，不会改动机器给出的诊断。</p>
             <template v-if="reviewDraft[item.record.id]">
               <div class="field">
-                <label class="field__label" :for="`review-verdict-${item.record.id}`">结论</label>
-                <select
-                  :id="`review-verdict-${item.record.id}`"
-                  v-model="reviewDraft[item.record.id].verdict"
-                  class="input"
-                >
-                  <option v-for="opt in reviewOptions" :key="opt.code" :value="opt.code">{{ opt.label }}</option>
-                </select>
+                <span class="field__label">结论</span>
+                <UiSelect
+                  :model-value="reviewDraft[item.record.id].verdict"
+                  :options="verdictOptions"
+                  aria-label="复核结论"
+                  @update:model-value="(v: string) => setVerdict(item.record.id, v)"
+                />
               </div>
               <div class="field">
                 <label class="field__label" :for="`review-note-${item.record.id}`">备注（选填，500 字以内）</label>

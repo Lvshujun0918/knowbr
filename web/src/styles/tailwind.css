@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+/* Tailwind 只负责工具类与设计令牌的映射；
+   具体观感仍由 tokens.css 的变量与 components.css 的语义类决定。
+   这样工具类里能直接写 bg-surface / text-ink-2 / border-line 等名字。 */
+@theme inline {
+  --color-paper: var(--c-paper);
+  --color-surface: var(--c-surface);
+  --color-surface-2: var(--c-surface-2);
+  --color-surface-3: var(--c-surface-3);
+  --color-ink: var(--c-ink);
+  --color-ink-2: var(--c-ink-2);
+  --color-ink-3: var(--c-ink-3);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
+  --color-primary: var(--c-primary);
+  --color-primary-strong: var(--c-primary-strong);
+  --color-primary-soft: var(--c-primary-soft);
+  --color-primary-line: var(--c-primary-line);
+  --color-copper: var(--c-copper);
+  --color-copper-soft: var(--c-copper-soft);
+  --color-info: var(--c-info);
+  --color-success: var(--c-success);
+  --color-warning: var(--c-warning);
+  --color-danger: var(--c-danger);
+
+  --radius-xs: var(--r-xs);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+}

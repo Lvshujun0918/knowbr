@@ -4,6 +4,7 @@ import { api } from '../../api/client'
 import type { AgentStep, Hint, HintState, Revision, Session, TransferState } from '../../types'
 import { errorMessage, formatDateTime, hintLevelLabel, progressLabel, progressTagKind } from '../../lib/utils'
 import AlertBox from '../AlertBox.vue'
+import UiDisclosure from '../ui/UiDisclosure.vue'
 
 const props = defineProps<{ session: Session }>()
 
@@ -234,18 +235,20 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
               </ol>
             </div>
 
-            <details v-if="agent.tools && agent.tools.length > 0" class="agent-card__tools">
-              <summary>智能体运行了哪些检查？</summary>
+            <UiDisclosure v-if="agent.tools && agent.tools.length > 0" class="mt-3 agent-card__tools" title="智能体运行了哪些检查？">
               <ul class="list list--tight">
                 <li v-for="(tool, i) in agent.tools" :key="'tool' + i">
                   <strong>{{ tool.purpose }}</strong>
                   <div class="side-note">{{ tool.result }}</div>
                 </li>
               </ul>
-            </details>
+            </UiDisclosure>
 
-            <details v-if="agent.memory && agent.memory.lookedAt > 0" class="agent-card__memory">
-              <summary>长期记忆（本机历史记录 {{ agent.memory.lookedAt }} 条）</summary>
+            <UiDisclosure
+              v-if="agent.memory && agent.memory.lookedAt > 0"
+              class="mt-3 agent-card__memory"
+              :title="`长期记忆（本机历史记录 ${agent.memory.lookedAt} 条）`"
+            >
               <div v-if="agent.memory.repeated && agent.memory.repeated.length > 0">
                 <h3 class="card__subtitle">重复出现的误区</h3>
                 <ul class="list list--tight">
@@ -268,7 +271,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
                 </ul>
               </div>
               <p class="side-note">{{ agent.memory.note }}</p>
-            </details>
+            </UiDisclosure>
 
             <p class="side-note agent-card__policy">{{ agent.policyNote }}</p>
           </template>

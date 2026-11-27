@@ -83,9 +83,14 @@ code {
 
 /* ---------- 焦点：键盘可见，鼠标不打扰 ---------- */
 :focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+
+/* 下拉项、菜单项用高亮底色表示位置，不再叠一层焦点框 */
+[role="option"]:focus-visible,
+[role="menuitem"]:focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring);
-  border-radius: var(--r-xs);
 }
 
 button {

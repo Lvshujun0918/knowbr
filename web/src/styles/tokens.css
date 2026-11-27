@@ -93,7 +93,4 @@
   /* ---------- 动效 ---------- */
   --t-fast: 120ms ease;
   --t-base: 180ms ease;
-
-  /* ---------- 焦点环 ---------- */
-  --focus-ring: 0 0 0 2px var(--c-surface), 0 0 0 3.5px var(--c-primary);
 }

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api } from '../api/client'
 import type { RecordDTO, SessionListStorage } from '../types'
 import { errorMessage, formatDateTime, transferScoreText } from '../lib/utils'
 import AlertBox from '../components/AlertBox.vue'
 import StateBlock from '../components/StateBlock.vue'
+import UiConfirm from '../components/ui/UiConfirm.vue'
 
 const records = ref<RecordDTO[]>([])
 const storage = ref<SessionListStorage | null>(null)
@@ -29,32 +30,69 @@ async function load(): Promise<void> {
   }
 }
 
-async function remove(id: string, title: string): Promise<void> {
-  if (!window.confirm(`确定删除学习记录「${title}」吗？此操作不可恢复。`)) return
+/** 待确认的操作：删除单条或清空全部。确认框自己不做请求，只回传意图。 */
+const pending = ref<{ kind: 'delete'; record: RecordDTO } | { kind: 'clear' } | null>(null)
+
+const confirmOpen = computed({
+  get: () => pending.value !== null,
+  set: (value: boolean) => {
+    if (!value) pending.value = null
+  },
+})
+
+const confirmTitle = computed(() => {
+  const p = pending.value
+  if (!p) return ''
+  return p.kind === 'delete' ? `删除学习记录「${p.record.title}」？` : `清空全部 ${records.value.length} 条学习记录？`
+})
+
+const confirmDescription = computed(() =>
+  pending.value?.kind === 'delete' ? '记录、提示轨迹与迁移结果会一起删除，无法恢复。' : '本机保存的所有记录都会删除，无法恢复。',
+)
+
+const confirmBusy = computed(() => (pending.value?.kind === 'delete' ? deletingId.value !== '' : clearing.value))
+
+const confirmText = computed(() => (pending.value?.kind === 'delete' ? '删除' : '清空'))
+
+function askRemove(record: RecordDTO): void {
+  pending.value = { kind: 'delete', record }
+}
+
+function askClear(): void {
+  pending.value = { kind: 'clear' }
+}
+
+async function runConfirm(): Promise<void> {
+  const p = pending.value
+  if (!p) return
+  if (p.kind === 'delete') await performDelete(p.record)
+  else await performClear()
+}
+
+async function performDelete(record: RecordDTO): Promise<void> {
   actionError.value = ''
-  deletingId.value = id
+  deletingId.value = record.id
   try {
-    await api.deleteSession(id)
-    const removed = records.value.find((r) => r.id === id)
-    records.value = records.value.filter((r) => r.id !== id)
+    await api.deleteSession(record.id)
+    records.value = records.value.filter((r) => r.id !== record.id)
     if (storage.value) {
       // 说明文字里的三条计数必须同时跟着变，否则删除后会与列表实际条数不一致。
       storage.value = {
         ...storage.value,
         total: Math.max(0, storage.value.total - 1),
-        demoRecords: Math.max(0, storage.value.demoRecords - (removed?.isDemo ? 1 : 0)),
-        realRecords: Math.max(0, storage.value.realRecords - (removed?.isDemo ? 0 : 1)),
+        demoRecords: Math.max(0, storage.value.demoRecords - (record.isDemo ? 1 : 0)),
+        realRecords: Math.max(0, storage.value.realRecords - (record.isDemo ? 0 : 1)),
       }
     }
   } catch (err) {
     actionError.value = errorMessage(err)
   } finally {
     deletingId.value = ''
+    pending.value = null
   }
 }
 
-async function clearAll(): Promise<void> {
-  if (!window.confirm(`确定清空全部 ${records.value.length} 条学习记录吗？此操作不可恢复。`)) return
+async function performClear(): Promise<void> {
   actionError.value = ''
   clearing.value = true
   try {
@@ -65,6 +103,7 @@ async function clearAll(): Promise<void> {
     actionError.value = errorMessage(err)
   } finally {
     clearing.value = false
+    pending.value = null
   }
 }
 
@@ -80,7 +119,7 @@ onMounted(load)
       </div>
       <div class="page-head__actions">
         <RouterLink to="/submit" class="btn btn--primary">开始新的学习诊断</RouterLink>
-        <button v-if="records.length > 0" type="button" class="btn btn--danger" :disabled="clearing" @click="clearAll">
+        <button v-if="records.length > 0" type="button" class="btn btn--danger" :disabled="clearing" @click="askClear">
           {{ clearing ? '正在清空…' : '清空全部' }}
         </button>
       </div>
@@ -134,7 +173,7 @@ onMounted(load)
               <td class="table__nowrap">{{ transferScoreText(r.transferScore, r.transferMaxScore) }}</td>
               <td class="table__nowrap">
                 <RouterLink :to="`/session/${r.id}`" class="btn btn--ghost btn--sm">查看详情</RouterLink>
-                <button type="button" class="btn btn--danger-ghost btn--sm" :disabled="deletingId === r.id" @click="remove(r.id, r.title)">
+                <button type="button" class="btn btn--danger-ghost btn--sm" :disabled="deletingId === r.id" @click="askRemove(r)">
                   {{ deletingId === r.id ? '删除中…' : '删除' }}
                 </button>
               </td>
@@ -143,5 +182,15 @@ onMounted(load)
         </table>
       </div>
     </template>
+
+    <UiConfirm
+      v-model:open="confirmOpen"
+      :title="confirmTitle"
+      :description="confirmDescription"
+      :confirm-text="confirmText"
+      tone="danger"
+      :busy="confirmBusy"
+      @confirm="runConfirm"
+    />
   </div>
 </template>

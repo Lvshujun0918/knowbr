@@ -6,6 +6,7 @@ import type { Session, Summary } from '../../types'
 import { copyText, errorMessage, formatDateTime, hintLevelLabel, claimStatusKind } from '../../lib/utils'
 import AlertBox from '../AlertBox.vue'
 import StateBlock from '../StateBlock.vue'
+import UiDisclosure from '../ui/UiDisclosure.vue'
 
 const props = defineProps<{ session: Session }>()
 
@@ -43,7 +44,6 @@ async function copyFeedback(): Promise<void> {
     <StateBlock v-else-if="loadError" variant="error" title="无法生成学习反馈" :message="loadError" />
 
     <template v-else-if="summary">
-      <AlertBox v-if="summary.dataNotice" kind="warning" title="模拟案例">{{ summary.dataNotice }}</AlertBox>
 
       <div class="card report-actions">
         <div class="report-actions__buttons">
@@ -180,16 +180,14 @@ async function copyFeedback(): Promise<void> {
                 <li v-for="(m, i) in summary.transfer.missingPoints" :key="i">{{ m }}</li>
               </ul>
             </template>
-            <details v-if="summary.transfer.referenceAnswer" class="transfer-my-answer">
-              <summary>参考答案</summary>
+            <UiDisclosure v-if="summary.transfer.referenceAnswer" class="mt-4" title="参考答案">
               <p>{{ summary.transfer.referenceAnswer }}</p>
-            </details>
-            <details class="transfer-my-answer">
-              <summary>这道题是怎么生成的？</summary>
+            </UiDisclosure>
+            <UiDisclosure class="mt-4" title="这道题是怎么生成的？">
               <p v-if="summary.transfer.generationNote">{{ summary.transfer.generationNote }}</p>
               <p v-if="summary.transfer.selectionReason">选题依据：{{ summary.transfer.selectionReason }}</p>
               <p v-if="summary.transfer.dedupNote">重复检查：{{ summary.transfer.dedupNote }}</p>
-            </details>
+            </UiDisclosure>
           </div>
         </div>
 

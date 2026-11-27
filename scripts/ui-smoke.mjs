@@ -181,7 +181,7 @@ try {
   check("学习反馈页出现", await waitFor(`document.body.innerText.includes("建议教师关注")`, 20000));
   check("反馈含学习目标与关键证据", (await contains("本次学习目标")) && (await contains("关键证据")));
 
-  // 8. 学习记录：本次流程新建的记录应出现在列表中，然后删除它（先接管 confirm 对话框）
+  // 8. 学习记录：本次流程新建的记录应出现在列表中，然后通过确认框删除它
   await view.navigate(`${base}/records`);
   check(
     "学习记录页加载",
@@ -191,8 +191,15 @@ try {
   check("本次流程的记录出现在列表", await waitFor(`document.querySelectorAll("table tbody tr").length > 0`, 12000));
   const rowsBefore = await js(`document.querySelectorAll("table tbody tr").length`);
   check("记录列表有数据", rowsBefore > 0, `${rowsBefore} 条`);
-  await js(`window.confirm = () => true`);
   check("点击「删除」", await clickText("删除"));
+  // 删除确认改用可访问的对话框（Reka UI Dialog），需要在对话框里再点一次「删除」。
+  check("弹出删除确认框", await waitFor(`!!document.querySelector('[role="dialog"]')`, 8000));
+  await js(`(() => {
+    const dialog = document.querySelector('[role="dialog"]');
+    const btn = dialog && [...dialog.querySelectorAll('button')].find((x) => (x.textContent || '').trim() === '删除');
+    if (btn) btn.click();
+    return !!btn;
+  })()`);
   check(
     "删除后列表减少一行且计数同步",
     await waitFor(`document.querySelectorAll("table tbody tr").length === ${rowsBefore - 1}`, 12000),

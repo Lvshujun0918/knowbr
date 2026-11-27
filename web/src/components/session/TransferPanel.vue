@@ -4,6 +4,7 @@ import { api } from '../../api/client'
 import type { Session, Summary, TransferState } from '../../types'
 import { errorMessage, formatDateTime } from '../../lib/utils'
 import AlertBox from '../AlertBox.vue'
+import UiDisclosure from '../ui/UiDisclosure.vue'
 
 const props = defineProps<{ session: Session }>()
 
@@ -111,8 +112,7 @@ const busy = computed(() => pending.value !== '')
           </ul>
         </div>
         <AlertBox kind="info">{{ transfer.disclaimer }}</AlertBox>
-        <details class="transfer-my-answer">
-          <summary>这道题是怎么生成的？</summary>
+        <UiDisclosure class="mt-4" title="这道题是怎么生成的？">
           <p>{{ transfer.generationNote }}</p>
           <p v-if="transfer.selectionReason">选题依据：{{ transfer.selectionReason }}</p>
           <p v-if="transfer.dedupNote">重复检查：{{ transfer.dedupNote }}</p>
@@ -125,7 +125,7 @@ const busy = computed(() => pending.value !== '')
             <span class="tag-row__label">已比对：</span>
             <span v-for="(c, i) in transfer.comparedItems" :key="i" class="tag tag--neutral">{{ c }}</span>
           </div>
-        </details>
+        </UiDisclosure>
       </div>
 
       <div v-if="!transfer.answered" class="card">
@@ -186,10 +186,9 @@ const busy = computed(() => pending.value !== '')
               <li v-for="(m, i) in transfer.missingPoints" :key="i">{{ m }}</li>
             </ul>
           </div>
-          <details class="transfer-my-answer">
-            <summary>查看我的答案</summary>
+          <UiDisclosure class="mt-4" title="查看我的答案">
             <p>{{ transfer.answer }}</p>
-          </details>
+          </UiDisclosure>
         </div>
 
         <div class="card">
