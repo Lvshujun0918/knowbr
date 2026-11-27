@@ -1,7 +1,7 @@
 FROM node:22-alpine AS web-build
 
 WORKDIR /src/web
-RUN corepack enable && corepack prepare pnpm@10.30.3 --activate
+RUN corepack enable && corepack prepare pnpm@12.4.2 --activate
 
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile

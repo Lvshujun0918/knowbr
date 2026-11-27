@@ -1,0 +1,27 @@
+# 直接拉取 GitHub Actions 构建好的镜像运行，不在本地编译。
+#   cp .env.example .env    # 填入 ZXQ_LLM_API_KEY 等
+#   docker compose -f compose.ghcr.yaml up -d
+services:
+  knowbr:
+    image: ${ZXQ_IMAGE:-ghcr.io/lvshujun0918/knowbr:latest}
+    pull_policy: always
+    ports:
+      - "${ZXQ_PORT:-8080}:8080"
+    environment:
+      ZXQ_PORT: "8080"
+      ZXQ_DB_PATH: /app/data/knowbr.db
+      ZXQ_WEB_DIST: /app/web/dist
+      ZXQ_DEBUG: ${ZXQ_DEBUG:-false}
+      ZXQ_LLM_API_KEY: ${ZXQ_LLM_API_KEY:-}
+      ZXQ_LLM_BASE_URL: ${ZXQ_LLM_BASE_URL:-https://api.openai.com/v1}
+      ZXQ_LLM_MODEL: ${ZXQ_LLM_MODEL:-gpt-4o-mini}
+      ZXQ_LLM_TIMEOUT_SECONDS: ${ZXQ_LLM_TIMEOUT_SECONDS:-20}
+      ZXQ_LLM_DISABLED: ${ZXQ_LLM_DISABLED:-false}
+      ZXQ_LLM_USER_AGENT: ${ZXQ_LLM_USER_AGENT:-zhixingqiao-knowbr/1.0}
+      ZXQ_LLM_EXTRA_HEADERS: ${ZXQ_LLM_EXTRA_HEADERS:-}
+    volumes:
+      - knowbr-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  knowbr-data:
