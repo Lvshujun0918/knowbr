@@ -21,10 +21,10 @@
 ```json
 {
   "ok": true,
-  "productName": "知行桥——人工智能基础课程教学衔接智能体",
-  "tagline": "以实验结果为证据，通过诊断、分层提示和迁移检验，帮助学生真正理解人工智能实验。",
+  "productName": "知行桥 · 人工智能基础课程教学衔接智能体",
+  "tagline": "先看学生提交的实验材料找问题，逐级给提示，再用一道新情境题看是否真的弄懂。",
   "course": "《人工智能基础（A）》",
-  "focus": "首期聚焦“机器学习分类实验”，其他课程模块属于后续扩展范围。",
+  "focus": "本期只做《人工智能基础（A）》的机器学习实验：分类指标、模型结构、训练稳定性、环境排障、回归、聚类和数据预处理。其余课程模块尚未覆盖。",
   "mode": { "code": "rule|llm", "label": "规则模板模式", "notice": "……", "llmConfigured": false, "llmModel": "" },
   "steps": [ {"key":"submit","title":"提交材料"}, {"key":"diagnosis","title":"学习诊断"}, {"key":"tutoring","title":"分层辅导"}, {"key":"transfer","title":"迁移测试"}, {"key":"report","title":"学习反馈"} ],
   "categories": [ {"code":"environment|concept|design|metric_selection|interpretation|boundary|insufficient","label":"中文名"} ],
@@ -106,7 +106,7 @@
   "taskOffTopic": ["本任务不应要求的其它任务知识点"],
   "categories": [{"code":"interpretation","label":"实验结果解释问题"}],
   "primaryCategory": "interpretation", "primaryCategoryName": "实验结果解释问题",
-  "mainIssue": "一句话主要问题",
+  "mainIssue": "主要问题（一句）",
   "evidence": ["由你提交的矩阵计算：总样本 1000 个…", "学生原话：…", "运行日志：epoch 4 train_loss=6.84 grad_norm=95.3"],
   "evidenceSource": ["混淆矩阵计算","学生输入","运行日志"],
   "evidenceNeeds": [{"name":"训练日志（含 loss 与梯度范数等数值）","required":true,"present":true,"impact":"缺失时限制的结论","note":"已提供，可以支撑当前任务的结论。"}],
@@ -136,7 +136,9 @@
 ### GET /api/sessions
 `{ ok, records:[RecordDTO], storage:{location,total,demoRecords,realRecords,note} }`
 
-RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeLabel, llmUsed, isDemo, mainIssue, categories[], categoryLabels[], primaryArchetype, hintLevelsUsed[], revisionImproved, revisionCount, transferScore, transferMaxScore, teacherIntervention }`
+RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeLabel, llmUsed, isDemo, mainIssue, categories[], categoryLabels[], primaryArchetype, hintLevelsUsed[], revisionImproved, revisionCount, transferScore, transferMaxScore, teacherIntervention, teacherReview? }`
+
+`teacherReview`：`{ verdict, verdictLabel, note, updatedAt }`，只在教师复核过时出现；`SessionDTO` 同名字段一致。
 
 ### GET /api/sessions/:id → `{ ok, session: Session }`
 ### DELETE /api/sessions/:id → `{ ok:true }`
@@ -157,7 +159,7 @@ RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeL
 ```json
 {
   "action": "ask_evidence|give_hint|verify_revision|advance_transfer|escalate|complete",
-  "actionLabel": "给出下一级提示", "title": "一句话说明这一步做什么",
+  "actionLabel": "给出下一级提示", "title": "这一步做什么（一句）",
   "reason": "为什么这样决定（引用证据状态、提示/修正记录与记忆）",
   "requires": ["需要学生补充的必需材料"],
   "suggestHintLevel": 1, "blocked": false, "blockedReason": "", "canAct": true,
@@ -225,8 +227,20 @@ RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeL
 返回 `text/markdown` 或 `text/plain`（前端可用 `?download=1` 直接触发下载，或取文本后自行复制）。
 
 ### GET /api/teacher/overview
-`{ ok, records:[{record:RecordDTO, mainIssue, hintLevels[], summary, intervention}], commonIssues:[{code,label,count,recordIds[]}], note, counts:{total,real,demo} }`
-统计只来自本机保存的记录，界面必须同时展示 `note`。
+`{ ok, records:[{record:RecordDTO, mainIssue, hintLevels[], summary, intervention}], commonIssues:[{code,label,count,recordIds[]}], byTaskType:[TeacherTaskStat], reviewOptions:[{code,label}], note, counts:{total,real,demo} }`
+
+**TeacherTaskStat**：`{ code, label, records, demo, hintUsed, avgTopHintLevel, transferScored, avgTransferRate, intervention, reviewed }`。
+数字全部来自已有记录：`hintUsed` 只算用过提示的记录，`avgTopHintLevel` 取这些记录的最高提示等级平均值（保留一位小数）；`transferScored` 只算已作答的迁移题，`avgTransferRate` 为这些记录得分率（`score / maxScore`）的平均值。没有样本时两个平均值返回 `0`，前端应显示「—」，不得当成 0 分。
+统计只来自本机保存的记录，界面必须同时展示 `note`；`reviewOptions` 的标签由服务端给出，前端不要另写一份。
+
+### POST /api/teacher/records/:id/review
+请求：`{ "verdict": "agree|partly|disagree", "note": "最多 500 字，可为空" }`
+成功：`{ ok, recordId, review: { verdict, verdictLabel, note, updatedAt } }`
+错误：非法结论返回 400 `VERDICT_INVALID`，备注超长返回 400 `NOTE_TOO_LONG`，记录不存在返回 404。
+复核只写入人工结论与备注，**不得改动机器诊断、诊断类别与学习状态**；重复提交覆盖上一次结论。
+
+### DELETE /api/teacher/records/:id/review
+成功：`{ ok, recordId }`；清除后 `teacherReview` 字段整个缺席。
 
 ## 3. 前端路由约定（建议）
 
@@ -236,5 +250,5 @@ RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeL
 | `/submit` | 提交实验材料：10 个字段表单 + 加载演示案例 + 清空 + 开始诊断 |
 | `/session/:id` | 单页多步骤流程：诊断结果 → 分层辅导 → 迁移测试 → 学习反馈（步骤指示器固定展示“提交材料 → 学习诊断 → 分层辅导 → 迁移测试 → 学习反馈”） |
 | `/records` | 学习记录列表（查看详情 / 删除 / 清空） |
-| `/teacher` | 教师视图：记录摘要、共性问题、教师关注点 |
+| `/teacher` | 教师视图：记录摘要、共性问题、按任务类型统计、每条记录的教师复核 |
 | `/help` | 使用说明：如何加载预置案例、如何完成一轮流程、已实现与未实现功能、已知限制 |
