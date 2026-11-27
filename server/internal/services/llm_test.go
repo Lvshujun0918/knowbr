@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -198,5 +200,99 @@ func TestGroundedRejectionReasonIsSpecific(t *testing.T) {
 	}
 	if !numbersGrounded(diag.MainIssue+" "+diag.Reasoning, allowed) {
 		t.Error("规则引擎自己的结论必须通过数值校验")
+	}
+}
+
+// 短退避：测试里不想等真实的重试间隔。
+func quickRetry(t *testing.T) {
+	t.Helper()
+	orig := llmRetryBackoff
+	llmRetryBackoff = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { llmRetryBackoff = orig })
+}
+
+func TestLLMRetriesRateLimit(t *testing.T) {
+	quickRetry(t)
+	var calls int32
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if atomic.AddInt32(&calls, 1) == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"message":"该模型当前访问量过大"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(chatBody(`{"ok":true}`)))
+	})
+	defer srv.Close()
+
+	got, err := client.Chat(context.Background(), "system", "user", "sess-1")
+	if err != nil {
+		t.Fatalf("429 之后应重试成功，实际报错：%v", err)
+	}
+	if got != `{"ok":true}` {
+		t.Errorf("重试成功后的内容不对：%q", got)
+	}
+	if n := atomic.LoadInt32(&calls); n != 2 {
+		t.Errorf("应调用 2 次（1 次 429 + 1 次成功），实际 %d 次", n)
+	}
+}
+
+func TestLLMGivesUpAfterRetries(t *testing.T) {
+	quickRetry(t)
+	var calls int32
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":{"message":"no channel"}}`))
+	})
+	defer srv.Close()
+
+	_, err := client.Chat(context.Background(), "system", "user", "sess-2")
+	if err == nil {
+		t.Fatal("一直 503 时应返回错误，交给上层回退规则模式")
+	}
+	if !strings.Contains(err.Error(), "503") {
+		t.Errorf("错误信息应写明状态码：%v", err)
+	}
+	if n := atomic.LoadInt32(&calls); n != int32(len(llmRetryBackoff)+1) {
+		t.Errorf("应按退避次数重试，共 %d 次，实际 %d 次", len(llmRetryBackoff)+1, n)
+	}
+}
+
+func TestLLMSendsMaxTokensWhenConfigured(t *testing.T) {
+	quickRetry(t)
+	var seen int
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		if v, ok := body["max_tokens"].(float64); ok {
+			seen = int(v)
+		}
+		_, _ = w.Write([]byte(chatBody(`{"ok":true}`)))
+	})
+	defer srv.Close()
+	client.cfg.MaxTokens = 2048
+
+	if _, err := client.Chat(context.Background(), "system", "user", "sess-3"); err != nil {
+		t.Fatalf("调用失败：%v", err)
+	}
+	if seen != 2048 {
+		t.Errorf("请求应带上 max_tokens=2048，实际解析到 %d", seen)
+	}
+}
+
+func TestLLMEmptyContentIsAnError(t *testing.T) {
+	quickRetry(t)
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatBody("")))
+	})
+	defer srv.Close()
+
+	_, err := client.Chat(context.Background(), "system", "user", "sess-4")
+	if err == nil {
+		t.Fatal("空内容应视为失败，不能当成有效回复")
+	}
+	if !strings.Contains(err.Error(), "ZXQ_LLM_MAX_TOKENS") {
+		t.Errorf("空内容错误应提示调大输出上限：%v", err)
 	}
 }

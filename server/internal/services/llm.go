@@ -18,16 +18,19 @@ import (
 
 // LLMConfig 是大模型接入配置。未配置 API Key 时应用自动使用规则模式。
 type LLMConfig struct {
-	Enabled  bool
-	BaseURL  string
-	APIKey   string
-	Model    string
-	Timeout  time.Duration
+	Enabled bool
+	BaseURL string
+	APIKey  string
+	Model   string
+	Timeout time.Duration
 	// ExtraHeaders 是随每次请求发送的额外请求头。值中的 {{session}} 会被替换为本轮学习会话编号，
 	// 用于像 OpenCode Go 这样要求客户端上报稳定会话标识的服务。
 	ExtraHeaders map[string]string
 	// UserAgent 标识调用方身份；默认值不是通用 SDK，便于服务端区分流量。
 	UserAgent string
+	// MaxTokens 是单次回复的输出上限；0 表示不传，交给服务端默认值。
+	// 推理类模型（如 GLM-4.7）会把思维链也算进这个额度，需要显式调大。
+	MaxTokens int
 }
 
 // defaultUserAgent 是本应用对外声明的客户端标识。
@@ -47,6 +50,12 @@ func LoadLLMConfig() LLMConfig {
 	baseURL := strings.TrimRight(firstNonEmpty(os.Getenv("ZXQ_LLM_BASE_URL"), "https://api.openai.com/v1"), "/")
 	apiKey := firstNonEmpty(os.Getenv("ZXQ_LLM_API_KEY"), os.Getenv("OPENAI_API_KEY"))
 	model := firstNonEmpty(os.Getenv("ZXQ_LLM_MODEL"), "gpt-4o-mini")
+	maxTokens := 0
+	if v := strings.TrimSpace(os.Getenv("ZXQ_LLM_MAX_TOKENS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			maxTokens = n
+		}
+	}
 	enabled := apiKey != "" && strings.ToLower(strings.TrimSpace(os.Getenv("ZXQ_LLM_DISABLED"))) != "true"
 	return LLMConfig{
 		Enabled:      enabled,
@@ -56,6 +65,7 @@ func LoadLLMConfig() LLMConfig {
 		Timeout:      timeout,
 		ExtraHeaders: parseExtraHeaders(os.Getenv("ZXQ_LLM_EXTRA_HEADERS")),
 		UserAgent:    firstNonEmpty(os.Getenv("ZXQ_LLM_USER_AGENT"), defaultUserAgent),
+		MaxTokens:    maxTokens,
 	}
 }
 
@@ -112,6 +122,7 @@ type chatRequest struct {
 	Model       string        `json:"model"`
 	Messages    []chatMessage `json:"messages"`
 	Temperature float64       `json:"temperature"`
+	MaxTokens   int           `json:"max_tokens,omitempty"`
 }
 
 type chatResponse struct {
@@ -123,8 +134,24 @@ type chatResponse struct {
 	} `json:"error"`
 }
 
+// llmRetryBackoff 是遇到限流或临时故障时的重试间隔；测试里会调小。
+var llmRetryBackoff = []time.Duration{1200 * time.Millisecond, 3 * time.Second}
+
+// retryableStatus 判断这次失败是否值得重试：限流与网关临时故障可以，参数错误不行。
+func retryableStatus(code int) bool {
+	switch code {
+	case http.StatusTooManyRequests,
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
 // Chat 调用 Chat Completions 接口，任何失败都会返回错误交由上层回退到规则模式。
-// sessionID 是本轮学习会话的编号，用于填充额外请求头中的 {{session}} 占位符。
+// 遇到限流或网关临时故障会按 llmRetryBackoff 重试；sessionID 用于填充额外请求头中的 {{session}} 占位符。
 func (c *LLMClient) Chat(ctx context.Context, system, user, sessionID string) (string, error) {
 	if !c.Available() {
 		return "", errors.New("未配置大模型 API Key，当前为规则模式")
@@ -136,15 +163,36 @@ func (c *LLMClient) Chat(ctx context.Context, system, user, sessionID string) (s
 			{Role: "user", Content: user},
 		},
 		Temperature: 0.2,
+		MaxTokens:   c.cfg.MaxTokens,
 	})
 	if err != nil {
 		return "", err
 	}
+	var lastErr error
+	for attempt := 0; ; attempt++ {
+		content, retryable, err := c.chatOnce(ctx, body, sessionID)
+		if err == nil {
+			return content, nil
+		}
+		lastErr = err
+		if !retryable || attempt >= len(llmRetryBackoff) {
+			return "", lastErr
+		}
+		select {
+		case <-ctx.Done():
+			return "", lastErr
+		case <-time.After(llmRetryBackoff[attempt]):
+		}
+	}
+}
+
+// chatOnce 发一次请求，并告诉调用方这次失败是否值得重试。
+func (c *LLMClient) chatOnce(ctx context.Context, body []byte, sessionID string) (string, bool, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.cfg.BaseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
@@ -162,27 +210,35 @@ func (c *LLMClient) Chat(ctx context.Context, system, user, sessionID string) (s
 	}
 	resp, err := c.httpc.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("调用大模型接口失败：%w", err)
+		// 超时由调用方设定的上限决定，不重试：重试只会把等待时间叠成数倍。
+		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			return "", false, fmt.Errorf("调用大模型接口超时：%w", err)
+		}
+		return "", true, fmt.Errorf("调用大模型接口失败：%w", err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("大模型接口返回状态码 %d：%s", resp.StatusCode, truncate(string(raw), 200))
+		return "", retryableStatus(resp.StatusCode), fmt.Errorf("大模型接口返回状态码 %d：%s", resp.StatusCode, truncate(string(raw), 200))
 	}
 	var parsed chatResponse
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "", fmt.Errorf("大模型返回内容不是有效 JSON：%w", err)
+		return "", false, fmt.Errorf("大模型返回内容不是有效 JSON：%w", err)
 	}
 	if parsed.Error != nil {
-		return "", errors.New("大模型接口报错：" + parsed.Error.Message)
+		return "", false, errors.New("大模型接口报错：" + parsed.Error.Message)
 	}
 	if len(parsed.Choices) == 0 {
-		return "", errors.New("大模型没有返回任何内容")
+		return "", false, errors.New("大模型没有返回任何内容")
 	}
-	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
+	content := strings.TrimSpace(parsed.Choices[0].Message.Content)
+	if content == "" {
+		return "", false, errors.New("大模型返回了空内容：推理过程可能占满输出上限，可调大 ZXQ_LLM_MAX_TOKENS 后重试")
+	}
+	return content, false, nil
 }
 
 // EnhanceDiagnosis 使用大模型润色诊断的自然语言部分。

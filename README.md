@@ -119,10 +119,32 @@ cd ../server && go run .      # 后端会自动托管 ../web/dist，访问 http:
 
 后端在检测到 `web/dist/index.html` 存在时托管前端静态资源，并支持单页应用回退。
 
+### 2.4 直接拉取 GitHub Actions 构建的镜像
+
+每次推送到 `main` 或打 `v*` 标签，`.github/workflows/release.yml` 会构建镜像并推到 GitHub Container Registry：
+
+```bash
+docker pull ghcr.io/lvshujun0918/knowbr:latest
+
+cp .env.example .env      # 填 ZXQ_LLM_API_KEY / BASE_URL / MODEL
+docker compose -f compose.ghcr.yaml up -d
+```
+
+也可以不用 Compose：
+
+```bash
+docker run -d --name knowbr -p 8080:8080 \
+  -e ZXQ_LLM_API_KEY=... -e ZXQ_LLM_BASE_URL=... -e ZXQ_LLM_MODEL=... \
+  -e ZXQ_LLM_MAX_TOKENS=4096 -e ZXQ_LLM_TIMEOUT_SECONDS=90 \
+  -v knowbr-data:/app/data ghcr.io/lvshujun0918/knowbr:latest
+```
+
+镜像标签：`latest`（默认分支）、`main`、`sha-<短提交>`，打 tag 时另加版本号。
+
 ## 3. 是否需要 API Key
 
 - **不配置**：`GET /api/meta` 返回 `mode.code = "rule"`，界面显示「规则模板模式」。材料检查、诊断、三级提示、迁移评分、学习摘要全部由内置规则完成，功能不缺失。
-- **配置**：在服务端设置 `ZXQ_LLM_API_KEY`（可选 `ZXQ_LLM_BASE_URL`、`ZXQ_LLM_MODEL`、`ZXQ_LLM_TIMEOUT_SECONDS`、`ZXQ_LLM_EXTRA_HEADERS`、`ZXQ_LLM_USER_AGENT`）。密钥只放在服务端，前端拿不到。交给大模型的只有诊断和摘要里的自然语言部分，指标数值、诊断类别和迁移评分仍由程序计算；模型输出要过结构校验和数值校验，任一项不通过就回退规则模式并记下原因，学生填过的内容不会丢。
+- **配置**：在服务端设置 `ZXQ_LLM_API_KEY`（可选 `ZXQ_LLM_BASE_URL`、`ZXQ_LLM_MODEL`、`ZXQ_LLM_TIMEOUT_SECONDS`、`ZXQ_LLM_MAX_TOKENS`、`ZXQ_LLM_EXTRA_HEADERS`、`ZXQ_LLM_USER_AGENT`）。密钥只放在服务端，前端拿不到。交给大模型的只有诊断和摘要里的自然语言部分，指标数值、诊断类别和迁移评分仍由程序计算；模型输出要过结构校验和数值校验，任一项不通过就回退规则模式并记下原因，学生填过的内容不会丢。遇到 429 或网关 5xx 会先退避重试两次；推理类模型要用 `ZXQ_LLM_MAX_TOKENS` 调大输出上限，否则思维链会占满额度、正文被截断。
 
 ### 3.1 接入真实大模型（已验证示例：OpenCode Go 订阅 + DeepSeek V4）
 
