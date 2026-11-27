@@ -68,6 +68,22 @@ type HintState struct {
 	TeacherReason       string `json:"teacherReason"`
 }
 
+// TeacherReview 是教师对系统诊断的人工复核，只保留最近一次结论。
+// Verdict 取 agree / partly / disagree，由接口校验后写入。
+type TeacherReview struct {
+	Verdict   string `json:"verdict"`
+	Note      string `json:"note"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// TeacherReviewView 是复核结论在接口中的返回结构，附带中文标签。
+type TeacherReviewView struct {
+	Verdict      string `json:"verdict"`
+	VerdictLabel string `json:"verdictLabel"`
+	Note         string `json:"note"`
+	UpdatedAt    string `json:"updatedAt"`
+}
+
 // Session 是一次完整学习过程的持久化记录。
 // 复合结构以 JSON 文本列保存，便于在 SQLite 中直接查看与迁移。
 type Session struct {
@@ -110,6 +126,10 @@ type Session struct {
 	TransferScore       int    `json:"transferScore"` // -1 表示尚未评分
 	TeacherIntervention bool   `json:"teacherIntervention"`
 	TeacherSummary      string `gorm:"type:text" json:"teacherSummary"`
+
+	// 教师复核：最近一次人工结论与便于统计的结论列。
+	TeacherReviewJSON string `gorm:"type:text" json:"-"`
+	TeacherVerdict    string `gorm:"size:16;index" json:"-"`
 }
 
 // ExperimentDTO 是提交材料在接口返回中的结构。
@@ -128,53 +148,55 @@ type ExperimentDTO struct {
 
 // SessionDTO 是返回给前端的完整会话结构。
 type SessionDTO struct {
-	ID                string          `json:"id"`
-	CreatedAt         string          `json:"createdAt"`
-	UpdatedAt         string          `json:"updatedAt"`
-	Status            string          `json:"status"`
-	Mode              string          `json:"mode"`
-	ModeLabel         string          `json:"modeLabel"`
-	ModeNotice        string          `json:"modeNotice"`
-	LLMUsed           bool            `json:"llmUsed"`
-	LLMFallbackReason string          `json:"llmFallbackReason,omitempty"`
-	IsDemo            bool            `json:"isDemo"`
-	DemoCaseID        string          `json:"demoCaseId,omitempty"`
-	DataNotice        string          `json:"dataNotice,omitempty"`
-	Experiment        ExperimentDTO   `json:"experiment"`
-	Matrix            json.RawMessage `json:"matrix,omitempty"`
-	Metrics           json.RawMessage `json:"metrics,omitempty"`
-	Diagnosis         json.RawMessage `json:"diagnosis,omitempty"`
-	Hints             []Hint          `json:"hints"`
-	HintState         HintState       `json:"hintState"`
-	Revisions         []Revision      `json:"revisions"`
-	Transfer          json.RawMessage `json:"transfer,omitempty"`
-	Summary           json.RawMessage `json:"summary,omitempty"`
-	TeacherSummary    string          `json:"teacherSummary"`
-	MainIssue         string          `json:"mainIssue"`
-	Categories        []string        `json:"categories"`
-	TransferScore     int             `json:"transferScore"`
+	ID                string             `json:"id"`
+	CreatedAt         string             `json:"createdAt"`
+	UpdatedAt         string             `json:"updatedAt"`
+	Status            string             `json:"status"`
+	Mode              string             `json:"mode"`
+	ModeLabel         string             `json:"modeLabel"`
+	ModeNotice        string             `json:"modeNotice"`
+	LLMUsed           bool               `json:"llmUsed"`
+	LLMFallbackReason string             `json:"llmFallbackReason,omitempty"`
+	IsDemo            bool               `json:"isDemo"`
+	DemoCaseID        string             `json:"demoCaseId,omitempty"`
+	DataNotice        string             `json:"dataNotice,omitempty"`
+	Experiment        ExperimentDTO      `json:"experiment"`
+	Matrix            json.RawMessage    `json:"matrix,omitempty"`
+	Metrics           json.RawMessage    `json:"metrics,omitempty"`
+	Diagnosis         json.RawMessage    `json:"diagnosis,omitempty"`
+	Hints             []Hint             `json:"hints"`
+	HintState         HintState          `json:"hintState"`
+	Revisions         []Revision         `json:"revisions"`
+	Transfer          json.RawMessage    `json:"transfer,omitempty"`
+	Summary           json.RawMessage    `json:"summary,omitempty"`
+	TeacherSummary    string             `json:"teacherSummary"`
+	MainIssue         string             `json:"mainIssue"`
+	Categories        []string           `json:"categories"`
+	TransferScore     int                `json:"transferScore"`
+	TeacherReview     *TeacherReviewView `json:"teacherReview,omitempty"`
 }
 
 // RecordDTO 是学习记录列表中的一行。
 type RecordDTO struct {
-	ID                  string   `json:"id"`
-	Title               string   `json:"title"`
-	CreatedAt           string   `json:"createdAt"`
-	UpdatedAt           string   `json:"updatedAt"`
-	Status              string   `json:"status"`
-	StatusLabel         string   `json:"statusLabel"`
-	Mode                string   `json:"mode"`
-	ModeLabel           string   `json:"modeLabel"`
-	LLMUsed             bool     `json:"llmUsed"`
-	IsDemo              bool     `json:"isDemo"`
-	MainIssue           string   `json:"mainIssue"`
-	Categories          []string `json:"categories"`
-	CategoryLabels      []string `json:"categoryLabels"`
-	PrimaryArchetype    string   `json:"primaryArchetype"`
-	HintLevelsUsed      []int    `json:"hintLevelsUsed"`
-	RevisionImproved    bool     `json:"revisionImproved"`
-	RevisionCount       int      `json:"revisionCount"`
-	TransferScore       int      `json:"transferScore"`
-	TransferMaxScore    int      `json:"transferMaxScore"`
-	TeacherIntervention bool     `json:"teacherIntervention"`
+	ID                  string             `json:"id"`
+	Title               string             `json:"title"`
+	CreatedAt           string             `json:"createdAt"`
+	UpdatedAt           string             `json:"updatedAt"`
+	Status              string             `json:"status"`
+	StatusLabel         string             `json:"statusLabel"`
+	Mode                string             `json:"mode"`
+	ModeLabel           string             `json:"modeLabel"`
+	LLMUsed             bool               `json:"llmUsed"`
+	IsDemo              bool               `json:"isDemo"`
+	MainIssue           string             `json:"mainIssue"`
+	Categories          []string           `json:"categories"`
+	CategoryLabels      []string           `json:"categoryLabels"`
+	PrimaryArchetype    string             `json:"primaryArchetype"`
+	HintLevelsUsed      []int              `json:"hintLevelsUsed"`
+	RevisionImproved    bool               `json:"revisionImproved"`
+	RevisionCount       int                `json:"revisionCount"`
+	TransferScore       int                `json:"transferScore"`
+	TransferMaxScore    int                `json:"transferMaxScore"`
+	TeacherIntervention bool               `json:"teacherIntervention"`
+	TeacherReview       *TeacherReviewView `json:"teacherReview,omitempty"`
 }

@@ -79,6 +79,7 @@ func (s *Server) sessionDTO(sess *models.Session) models.SessionDTO {
 		MainIssue:      sess.MainIssue,
 		Categories:     csvToList(sess.CategoriesCSV),
 		TransferScore:  sess.TransferScore,
+		TeacherReview:  teacherReviewView(sess),
 	}
 	if sess.IsDemo {
 		dto.DataNotice = demoNotice(sess.DemoCaseID)
@@ -140,6 +141,7 @@ func (s *Server) recordDTO(sess *models.Session) models.RecordDTO {
 		TransferScore:       sess.TransferScore,
 		TransferMaxScore:    maxScore,
 		TeacherIntervention: sess.TeacherIntervention,
+		TeacherReview:       teacherReviewView(sess),
 	}
 }
 

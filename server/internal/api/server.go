@@ -80,6 +80,8 @@ func (s *Server) Router() *gin.Engine {
 		apiGroup.GET("/sessions/:id/summary", s.GetSummary)
 		apiGroup.GET("/sessions/:id/export", s.ExportSummary)
 		apiGroup.GET("/teacher/overview", s.TeacherOverview)
+		apiGroup.POST("/teacher/records/:id/review", s.SaveTeacherReview)
+		apiGroup.DELETE("/teacher/records/:id/review", s.ClearTeacherReview)
 	}
 
 	s.mountStatic(r)
@@ -160,10 +162,10 @@ func (s *Server) Meta(c *gin.Context) {
 	label, notice := appModeInfo(s.llm)
 	c.JSON(200, gin.H{
 		"ok":          true,
-		"productName": "知行桥——人工智能基础课程教学衔接智能体",
-		"tagline":     "以实验结果为证据，通过诊断、分层提示和迁移检验，帮助学生真正理解人工智能实验。",
+		"productName": "知行桥 · 人工智能基础课程教学衔接智能体",
+		"tagline":     "先看学生提交的实验材料找问题，逐级给提示，再用一道新情境题看是否真的弄懂。",
 		"course":      "《人工智能基础（A）》",
-		"focus":       "覆盖《人工智能基础（A）》机器学习实验的核心任务：分类指标、模型结构、训练稳定性、环境排障、回归、聚类与数据预处理；其他课程模块属于后续扩展范围。",
+		"focus":       "本期只做《人工智能基础（A）》的机器学习实验：分类指标、模型结构、训练稳定性、环境排障、回归、聚类和数据预处理。其余课程模块尚未覆盖。",
 		"mode":        gin.H{"code": mode, "label": label, "notice": notice, "llmConfigured": s.llm.Available(), "llmModel": s.llmModel},
 		"steps": []gin.H{
 			{"key": "submit", "title": "提交材料"},
@@ -175,20 +177,20 @@ func (s *Server) Meta(c *gin.Context) {
 		"categories": categories,
 		"archetypes": archetypes,
 		"coverage": gin.H{
-			"taskTypes": covered,
+			"taskTypes":     covered,
 			"taskTypeCount": len(covered),
 			"ruleCount":     len(content.Archetypes),
 			"caseCount":     len(content.DemoCases),
-			"note": "覆盖范围仅指内置规则库已实现的教学场景：诊断、三级提示、迁移题与修正反馈都限定在对应任务类型的知识范围内；未覆盖的课程模块不会被声称为已支持。",
+			"note":          "这里的覆盖范围只算内置规则库已经实现的场景：诊断、三级提示、迁移题和修正反馈都限定在对应任务类型内。没有实现的课程模块不会被算进来。",
 		},
 		"honesty": []string{
-			"系统区分真实计算结果、学生输入与模拟演示数据，所有指标均由程序计算。",
-			"系统不会声称运行过学生代码，也不会假设学生未提供的实验结果。",
-			"未配置大模型 API Key 时，应用使用内置规则模板运行，功能不缺失。",
-			"评分仅为规则化反馈，不代表正式考试成绩或学习成效测量。",
-			"学习记录保存在本机，不收集姓名、学号等非必要个人信息。",
+			"指标和类别都由程序算出来，学生输入与模拟案例数据在界面上分开标注。",
+			"系统不会假装跑过学生的代码，也不会补出学生没提供的实验结果。",
+			"没有配置大模型 API Key 时，全部功能由内置规则完成。",
+			"迁移题得分只是规则化反馈，不能当考试成绩，也不能当学习成效测量。",
+			"学习记录存在本机，不收集姓名和学号。",
 		},
-		"storage": gin.H{"location": "服务端 SQLite（默认 data/knowbr.db）", "note": "记录用于演示与教学回顾，可随时删除。"},
+		"storage": gin.H{"location": "服务端 SQLite（默认 data/knowbr.db）", "note": "记录只用于演示和教学回顾，随时可以删除。"},
 	})
 }
 
@@ -215,16 +217,18 @@ func (s *Server) TeacherOverview(c *gin.Context) {
 		})
 	}
 	real, demo := countDemo(list)
-	note := "以下统计仅基于本机已保存的学习记录，不是真实班级或学业成绩统计。"
+	note := "下面的数字只来自本机保存的学习记录，不是真实班级统计，也不是学业成绩统计。"
 	if demo > 0 {
-		note = note + " 其中 " + itoa(demo) + " 条来自预置模拟案例，仅用于演示。"
+		note = note + " 其中 " + itoa(demo) + " 条是预置模拟案例，只用于演示。"
 	}
 	c.JSON(200, gin.H{
-		"ok":           true,
-		"records":      records,
-		"commonIssues": commonIssues(list),
-		"note":         note,
-		"counts":       gin.H{"total": len(list), "real": real, "demo": demo},
+		"ok":            true,
+		"records":       records,
+		"commonIssues":  commonIssues(list),
+		"byTaskType":    teacherTaskStats(list),
+		"reviewOptions": teacherVerdicts,
+		"note":          note,
+		"counts":        gin.H{"total": len(list), "real": real, "demo": demo},
 	})
 }
 

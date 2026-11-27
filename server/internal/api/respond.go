@@ -54,28 +54,28 @@ func modeInfo(mode string, llmUsed bool, fallback, model string, configured bool
 	suffix := ""
 	switch {
 	case fallback != "":
-		suffix = "检测到已配置大模型，但本次调用未成功（" + fallback + "），已自动回退到规则引擎，你提交的内容不会因此丢失。"
+		suffix = "服务端配了大模型，但这次调用未成功（" + fallback + "），系统自动回退到规则引擎，你提交的内容不会丢。"
 	case !configured:
-		suffix = "本次未配置大模型 API Key，全部结论由内置规则与程序计算生成。"
+		suffix = "本次未配置大模型 API Key，结论全部来自内置规则和程序计算。"
 	case !llmUsed:
-		suffix = "本次按要求跳过了大模型调用，诊断与评分由内置规则与程序计算生成。"
+		suffix = "这次按你的要求跳过了大模型，诊断和评分由内置规则和程序计算生成。"
 	}
 	switch mode {
 	case ModeLLM:
-		return "大模型模式", "本次诊断的自然语言表达由大模型（" + model + "）组织；诊断类别、指标数值与评分仍来自规则引擎与程序计算，未由模型改动。"
+		return "大模型模式", "这次诊断的自然语言由大模型（" + model + "）组织。诊断类别、指标数值和评分来自规则引擎与程序计算，模型没有改动它们。"
 	case ModeDemo:
-		return "演示模式（规则引擎）", "当前使用预置模拟案例与内置规则引擎运行。" + suffix
+		return "演示模式（规则引擎）", "当前用预置模拟案例和内置规则引擎运行。" + suffix
 	default:
-		return "规则模板模式", "当前运行在规则模板模式：材料检查、诊断、分层提示与迁移评分全部由内置规则生成。" + suffix
+		return "规则模板模式", "当前是规则模板模式：材料检查、诊断、分层提示和迁移评分都由内置规则生成。" + suffix
 	}
 }
 
 // appModeInfo 返回首页展示的应用级运行模式标签与说明。
 func appModeInfo(llm interface{ Available() bool }) (label, notice string) {
 	if llm != nil && llm.Available() {
-		return "大模型模式（已配置）", "检测到服务端已配置大模型 API Key：诊断与反馈的自然语言表达会尝试由大模型组织；指标数值、诊断类别与迁移评分仍由程序与规则引擎计算。任何调用失败都会自动回退到规则模板，已填写的内容不会丢失。"
+		return "大模型模式（已配置）", "服务端已配置大模型 API Key：诊断与反馈的自然语言会交给大模型组织，指标数值、诊断类别和迁移评分仍由程序与规则引擎计算。调用失败时自动回退到规则模板，已填写的内容不会丢。"
 	}
-	return "规则模板模式", "未检测到大模型 API Key：材料检查、诊断、分层提示与迁移评分全部由内置规则完成，功能完整可用，不依赖外部服务。"
+	return "规则模板模式", "没检测到大模型 API Key：材料检查、诊断、分层提示和迁移评分全由内置规则完成，不依赖外部服务。"
 }
 
 func rawOrNil(s string) json.RawMessage {
