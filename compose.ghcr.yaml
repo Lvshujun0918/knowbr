@@ -1,9 +1,13 @@
 # 直接拉取 GitHub Actions 构建好的镜像运行，不在本地编译。
+# 镜像发布在 ghcr.io，国内拉取走南京大学镜像站 ghcr.nju.edu.cn（同一路径，只读代理）。
 #   cp .env.example .env    # 填入 ZXQ_LLM_API_KEY 等
+#   docker compose -f compose.ghcr.yaml up -d
+# 想用官方地址时覆盖镜像：
+#   ZXQ_IMAGE=ghcr.io/lvshujun0918/knowbr:latest \
 #   docker compose -f compose.ghcr.yaml up -d
 services:
   knowbr:
-    image: ${ZXQ_IMAGE:-ghcr.io/lvshujun0918/knowbr:latest}
+    image: ${ZXQ_IMAGE:-ghcr.nju.edu.cn/lvshujun0918/knowbr:latest}
     pull_policy: always
     ports:
       - "${ZXQ_PORT:-8080}:8080"

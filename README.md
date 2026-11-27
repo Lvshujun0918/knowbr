@@ -121,14 +121,16 @@ cd ../server && go run .      # 后端会自动托管 ../web/dist，访问 http:
 
 ### 2.4 直接拉取 GitHub Actions 构建的镜像
 
-每次推送到 `main` 或打 `v*` 标签，`.github/workflows/release.yml` 会构建镜像并推到 GitHub Container Registry：
+每次推送到 `main` 或打 `v*` 标签，`.github/workflows/release.yml` 会构建镜像并推到 GitHub Container Registry。镜像发布在 `ghcr.io`，国内拉取走南京大学镜像站 `ghcr.nju.edu.cn`（同一路径的只读代理）：
 
 ```bash
-docker pull ghcr.io/lvshujun0918/knowbr:latest
+docker pull ghcr.nju.edu.cn/lvshujun0918/knowbr:latest
 
 cp .env.example .env      # 填 ZXQ_LLM_API_KEY / BASE_URL / MODEL
 docker compose -f compose.ghcr.yaml up -d
 ```
+
+想直连官方地址，把 `ZXQ_IMAGE` 换成 `ghcr.io/lvshujun0918/knowbr:latest`；拉不动时再换回镜像站。
 
 也可以不用 Compose：
 
@@ -136,7 +138,7 @@ docker compose -f compose.ghcr.yaml up -d
 docker run -d --name knowbr -p 8080:8080 \
   -e ZXQ_LLM_API_KEY=... -e ZXQ_LLM_BASE_URL=... -e ZXQ_LLM_MODEL=... \
   -e ZXQ_LLM_MAX_TOKENS=4096 -e ZXQ_LLM_TIMEOUT_SECONDS=90 \
-  -v knowbr-data:/app/data ghcr.io/lvshujun0918/knowbr:latest
+  -v knowbr-data:/app/data ghcr.nju.edu.cn/lvshujun0918/knowbr:latest
 ```
 
 镜像标签：`latest`（默认分支）、`main`、`sha-<短提交>`，打 tag 时另加版本号。
@@ -165,7 +167,7 @@ go run .
 - `ZXQ_LLM_USER_AGENT` 用于声明调用方身份（默认 `zhixingqiao-knowbr/1.0`），便于服务端区分流量。
 - **数值审查规则**：模型输出里只允许出现学生自己提交过的数字（标题、目标、数据描述、代码、日志、指标、解释，以及规则引擎结论）与程序计算的指标；单个数字（如“第 3 轮”“2 类”）视为序数放行，两位及以上的未提供数值会被拦下。回退原因会写明具体是哪个数值，例如“大模型输出引入了未提供的数值「97」”，便于当场核对而不是只看到一句“调用失败”。
 - 换成其它服务商时，只需改 `ZXQ_LLM_BASE_URL` / `ZXQ_LLM_MODEL`，并删掉 `ZXQ_LLM_EXTRA_HEADERS` 即可。
-- **已验证**：在 OpenCode Go 订阅的 `deepseek-v4.1-flash` 上跑通过一次真实调用（诊断与教师摘要各一次，进入 `llm` 模式，`llmUsed=true`，没有回退）。这是一次人工联调，不代表长期线上表现；没有密钥时，应用仍然完整运行在规则模式。
+- **已验证**：用本仓库 Actions 构建的镜像（经 `ghcr.nju.edu.cn` 拉取）启动后，接 DeepSeek 官方 `deepseek-flash`（DeepSeek-V4.1-Flash）跑通了一次真实诊断：进入 `llm` 模式、`llmUsed=true`，诊断的自然语言来自模型，诊断类别、指标数值与评分仍由程序计算；此前也在 OpenCode Go 的 `deepseek-v4.1-flash` 上联通过一次。都是一次人工联调，不代表长期线上表现；没有密钥时应用仍然完整运行在规则模式。
 
 ## 4. 如何加载预置案例并跑通一轮流程
 
