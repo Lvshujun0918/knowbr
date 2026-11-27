@@ -41,7 +41,7 @@
 |---|---|---|
 | Go | 1.25.12+ | 后端，使用纯 Go 的 SQLite 驱动，无需 cgo |
 | Node.js | 18+（本项目在 24 上验证） | 前端构建 |
-| pnpm | 8+ | 前端包管理（也可用 npm） |
+| pnpm | 10+（本项目在 12 上验证） | 前端包管理；`web/pnpm-workspace.yaml` 用了 pnpm 10 起的 allowBuilds 写法 |
 | 数据库 | 无需额外安装 | 默认使用 SQLite 文件 `server/data/knowbr.db` |
 
 大模型 API Key **不是必需项**：未配置时应用以「规则模板模式」完整运行。
