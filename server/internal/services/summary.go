@@ -268,7 +268,7 @@ func studentNextSteps(in SummaryInput) []string {
 	for _, c := range in.Diagnosis.Claims {
 		switch c.Status {
 		case ClaimError, ClaimPartial, ClaimInsufficient:
-			steps = append(steps, fmt.Sprintf("仍未解决：%s —— %s", c.KnowledgePoint, c.NextQuestion))
+			steps = append(steps, fmt.Sprintf("仍未解决：%s。下一步追问：%s", c.KnowledgePoint, c.NextQuestion))
 		}
 	}
 	if in.Transfer != nil && in.Transfer.Answered {
@@ -449,7 +449,7 @@ func SummaryMarkdown(s Summary) string {
 		}
 		b.WriteString("答案：" + s.Transfer.Answer + "\n\n")
 		for _, f := range s.Transfer.RubricFeedback {
-			b.WriteString(fmt.Sprintf("- %s：%d/%d —— %s\n", f.Title, f.Score, f.MaxScore, f.Reason))
+			b.WriteString(fmt.Sprintf("- %s：%d/%d，%s\n", f.Title, f.Score, f.MaxScore, f.Reason))
 		}
 		b.WriteString(fmt.Sprintf("\n合计：%d/%d\n\n", s.Transfer.Score, s.Transfer.MaxScore))
 		if s.Transfer.ReferenceAnswer != "" {
