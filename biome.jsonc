@@ -1,0 +1,14 @@
+{
+  // Biome 读不到 Vue 单文件组件的模板，`<script setup>` 里只被模板引用的
+  // 导入、函数与计算属性在它看来全是未使用，因此这两条规则在这里关掉。
+  // 死代码检查由 vue-tsc 承担：web/tsconfig.json 开了 noUnusedLocals 与
+  // noUnusedParameters，`make check` 与 CI 都会跑 vue-tsc --noEmit。
+  "linter": {
+    "rules": {
+      "correctness": {
+        "noUnusedImports": "off",
+        "noUnusedVariables": "off"
+      }
+    }
+  }
+}
