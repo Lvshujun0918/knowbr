@@ -2,7 +2,7 @@
 
 面向本科低年级《人工智能基础（A）》实验教学的 Web 应用。学生提交实验材料后，系统按材料里的证据做诊断，用三级提示引导他自己推理，再出一道新情境题看是否真的理解，最后生成教师能用的学习反馈。
 
-技术栈：Go（Gin + GORM + SQLite）后端，Vue 3（Vite + TypeScript）前端。
+技术栈：Go（Gin + GORM + SQLite）后端；Vue 3 + Vite + TypeScript 前端，样式用 Tailwind CSS 4 加自建设计令牌，交互控件用 Reka UI 的无样式原语。
 
 已经覆盖《人工智能基础（A）》机器学习实验的七类任务：分类指标、模型结构、训练稳定性、环境排障、回归、聚类、数据预处理。其余课程模块还没做。首页和 `GET /api/meta` 读同一份规则库，页面上的 7 个任务类型、16 条典型误区规则、10 个演示案例跟着代码变。
 
@@ -34,6 +34,15 @@
 6. 大模型只负责组织语言。指标、类别和评分由程序算；模型输出要过结构校验和数值校验，两位数以上的数字必须能在学生材料或程序结果里找到，否则整段回退，并写明是哪个数值。见 `server/internal/services/llm.go` 与 `server/internal/services/llm_test.go`。
 7. 教师复核留痕。教师可以给每条记录标「诊断成立／部分成立／诊断不成立」并写备注，机器诊断原样保留；复核结论进入会话详情、教师视图和按任务类型的统计。见 `server/internal/api/teacher.go` 与 `server/internal/api/teacher_api_test.go`。
 8. 质量门一条命令。`make check` 跑后端 vet/test/build 加前端单元测试、类型检查、打包，CI 跑同一套；`make eval` 由测试生成十案例评测矩阵 `docs/EVALUATION.md`。见 `Makefile`、`.github/workflows/ci.yml` 与 `server/internal/api/evaluation_test.go`。
+
+## 依赖选型
+
+前端只引入两类库，都能替换，不绑定某家的视觉风格：
+
+- **Tailwind CSS 4**：提供工具类，并把设计令牌映射成 `bg-surface`、`text-ink-2` 这类名字。颜色、字号、圆角仍然是 `web/src/styles/tokens.css` 里的变量，改一处全站跟着变。
+- **Reka UI**：无样式、带可访问性的交互原语。目前用在三处需要键盘与读屏支持的地方：复核结论下拉（Select）、删除与清空的确认框（Dialog）、参考答案与生成说明的折叠（Collapsible）。
+
+没有选 Element Plus、Ant Design Vue、Naive UI：这几家自带整套后台模板观感，改主题要覆盖大量选择器，与本项目的排版相互打架；按需引入后体积也比现在大。当前只有十来个控件，无样式原语加一层自己的 CSS 更可控，界面也不会一夜之间变成另一个后台系统。
 
 ## 1. 环境要求
 
@@ -217,7 +226,7 @@ cd server && go run .              # 另一个终端先启动服务
 make smoke                         # 默认 http://127.0.0.1:8080
 ```
 
-它需要 **Bun ≥ 1.4**（内置 WebView）与本机已安装 Chrome/Chromium；Bun 找不到浏览器时用 `BUN_CHROME_PATH` 指定可执行文件。该脚本会新建一条演示记录并把它删除，请对着演示实例运行。当前共 **35 项断言**，已连续两次在 Chrome 上全部通过。
+它需要 **Bun ≥ 1.4**（内置 WebView）与本机已安装 Chrome/Chromium；Bun 找不到浏览器时用 `BUN_CHROME_PATH` 指定可执行文件。该脚本会新建一条演示记录并把它删除，请对着演示实例运行。当前共 **36 项断言**，已连续两次在 Chrome 上全部通过。
 
 ### 7.2 预置案例评测报告
 
@@ -257,6 +266,6 @@ knowbr/
 │       ├── models/            # GORM 模型与接口 DTO
 │       ├── services/          # 指标计算、诊断、提示、修正反馈、迁移评分、摘要、大模型客户端
 │       └── store/             # SQLite 持久化
-└── web/                       # Vue 3 + Vite + TypeScript
-    └── src/{pages,components,api,types,styles}
+└── web/                       # Vue 3 + Vite + TypeScript + Tailwind
+    └── src/{pages,components,components/ui,api,types,styles}
 ```
