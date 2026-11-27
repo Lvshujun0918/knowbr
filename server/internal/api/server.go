@@ -56,7 +56,7 @@ func (s *Server) Router() *gin.Engine {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	r := gin.New()
-	r.Use(gin.Logger(), gin.Recovery(), cors())
+	r.Use(gin.Logger(), gin.Recovery(), cors(), noStoreCache())
 
 	apiGroup := r.Group("/api")
 	{
@@ -86,6 +86,32 @@ func (s *Server) Router() *gin.Engine {
 
 	s.mountStatic(r)
 	return r
+}
+
+// Handler 返回对外使用的 http.Handler。
+// HEAD 请求改写成 GET 再进路由：健康检查与 CDN 探测常用 HEAD，
+// 而 Gin 按方法注册路由，HEAD 会落到 404，看起来像接口不存在。
+func (s *Server) Handler() http.Handler {
+	router := s.Router()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			r = r.Clone(r.Context())
+			r.Method = http.MethodGet
+		}
+		router.ServeHTTP(w, r)
+	})
+}
+
+// noStoreCache 让 /api 响应不被 CDN 或浏览器缓存：
+// 接口返回的是实时状态，缓存健康检查与 404 会让排障看到过期的结果。
+func noStoreCache() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if strings.HasPrefix(c.Request.URL.Path, "/api") {
+			c.Header("Cache-Control", "no-store")
+			c.Header("X-Content-Type-Options", "nosniff")
+		}
+		c.Next()
+	}
 }
 
 // mountStatic 在生产模式下托管前端构建产物（web/dist），并支持单页应用回退。

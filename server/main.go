@@ -2,7 +2,9 @@ package main
 
 import (
 	"log"
+	"net/http"
 	"os"
+	"time"
 
 	"knowbr/server/internal/api"
 	"knowbr/server/internal/services"
@@ -33,7 +35,12 @@ func main() {
 
 	srv := api.NewServer(st, cfg, llm)
 	log.Printf("知行桥服务端已启动：http://127.0.0.1:%s （数据库 %s）", cfg.Port, dbPath)
-	if err := srv.Router().Run(":" + cfg.Port); err != nil {
+	httpSrv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	if err := httpSrv.ListenAndServe(); err != nil {
 		log.Fatalf("服务启动失败：%v", err)
 	}
 }
