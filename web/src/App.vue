@@ -13,6 +13,7 @@ onMounted(() => {
 
 <template>
   <div class="app-shell">
+    <a class="skip-link" href="#main">跳到主要内容</a>
     <header class="app-header">
       <div class="app-header__inner">
         <RouterLink to="/" class="app-brand" aria-label="知行桥首页">
