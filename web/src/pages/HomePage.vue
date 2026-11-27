@@ -52,30 +52,44 @@ async function tryDemo(): Promise<void> {
           <RouterLink to="/help" class="btn btn--ghost btn--lg">使用说明</RouterLink>
         </div>
         <p v-if="demoError" class="form-error" role="alert">{{ demoError }}</p>
+
+        <dl v-if="meta?.coverage" class="hero__facts">
+          <div class="hero__fact">
+            <dt>任务类型</dt>
+            <dd>{{ meta.coverage.taskTypeCount }}</dd>
+          </div>
+          <div class="hero__fact">
+            <dt>典型误区规则</dt>
+            <dd>{{ meta.coverage.ruleCount }}</dd>
+          </div>
+          <div class="hero__fact">
+            <dt>演示案例</dt>
+            <dd>{{ meta.coverage.caseCount }}</dd>
+          </div>
+        </dl>
       </div>
       <aside class="hero__side">
-        <div class="card hero__mode-card">
-          <h2 class="card__title">当前运行模式</h2>
-          <p v-if="meta" class="hero__mode-line">
-            <ModeBadge :mode="meta.mode" />
-          </p>
-          <p v-if="meta" class="hero__mode-notice">{{ meta.mode.notice }}</p>
-          <p v-else-if="appState.metaError" class="hero__mode-notice">无法获取运行模式：{{ appState.metaError }}</p>
-          <p v-else class="hero__mode-notice">正在获取运行模式…</p>
-        </div>
-        <div v-if="meta" class="card hero__focus-card">
-          <h2 class="card__title">本期聚焦</h2>
-          <p class="hero__focus">{{ meta.focus }}</p>
-        </div>
-        <div v-if="meta?.coverage" class="card hero__coverage-card">
-          <h2 class="card__title">已覆盖的教学场景</h2>
-          <p class="hero__coverage-count">
-            {{ meta.coverage.taskTypeCount }} 个任务类型 · {{ meta.coverage.ruleCount }} 条典型误区规则 · {{ meta.coverage.caseCount }} 个演示案例
-          </p>
-          <div class="tag-row coverage-tags">
-            <span v-for="t in meta.coverage.taskTypes" :key="t.code" class="tag tag--category">{{ t.label }}</span>
-          </div>
-          <p class="side-note">{{ meta.coverage.note }}</p>
+        <div class="card hero__panel">
+          <section class="hero__panel-section">
+            <h2 class="card__title">当前运行模式</h2>
+            <p v-if="meta" class="hero__mode-line">
+              <ModeBadge :mode="meta.mode" />
+            </p>
+            <p v-if="meta" class="hero__mode-notice">{{ meta.mode.notice }}</p>
+            <p v-else-if="appState.metaError" class="hero__mode-notice">无法获取运行模式：{{ appState.metaError }}</p>
+            <p v-else class="hero__mode-notice">正在获取运行模式…</p>
+          </section>
+          <section v-if="meta" class="hero__panel-section">
+            <h2 class="card__title">本期聚焦</h2>
+            <p class="hero__focus">{{ meta.focus }}</p>
+          </section>
+          <section v-if="meta?.coverage" class="hero__panel-section">
+            <h2 class="card__title">已覆盖的场景</h2>
+            <div class="tag-row coverage-tags">
+              <span v-for="t in meta.coverage.taskTypes" :key="t.code" class="tag tag--category">{{ t.label }}</span>
+            </div>
+            <p class="side-note">{{ meta.coverage.note }}</p>
+          </section>
         </div>
       </aside>
     </section>

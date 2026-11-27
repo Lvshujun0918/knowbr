@@ -608,6 +608,42 @@
   border-bottom: 1px solid var(--c-line);
 }
 
+.hero__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hero__facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-4);
+  margin: auto 0 0;
+  padding-top: var(--sp-5);
+  border-top: 1px solid var(--c-line);
+}
+
+.hero__fact {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+}
+
+.hero__fact dt {
+  color: var(--c-ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+}
+
+.hero__fact dd {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-metric);
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
 .hero__course {
   color: var(--c-ink-3);
   font-family: var(--font-mono);
@@ -663,16 +699,19 @@
   line-height: 1.75;
 }
 
-.hero__coverage-count {
-  margin: var(--sp-3) 0;
-  color: var(--c-ink);
-  font-family: var(--font-mono);
-  font-size: var(--fs-small);
-  font-variant-numeric: tabular-nums;
+.coverage-tags {
+  margin-top: var(--sp-3);
 }
 
-.coverage-tags {
-  margin-top: var(--sp-2);
+.hero__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+.hero__panel-section > .card__title {
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-h3);
 }
 
 .flow-card {
