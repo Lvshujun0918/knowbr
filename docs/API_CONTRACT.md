@@ -136,7 +136,7 @@
 ### GET /api/sessions
 `{ ok, records:[RecordDTO], storage:{location,total,demoRecords,realRecords,note} }`
 
-RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeLabel, llmUsed, isDemo, mainIssue, categories[], categoryLabels[], primaryArchetype, hintLevelsUsed[], revisionImproved, revisionCount, transferScore, transferMaxScore, teacherIntervention, teacherReview? }`
+RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeLabel, llmUsed, isDemo, mainIssue, categories[], categoryLabels[], primaryArchetype, hintLevelsUsed[], revisionImproved, revisionCount, transferScore, transferMaxScore, teacherIntervention, teacherReview?, lastEngine?, lastLatencyMs? }`
 
 `teacherReview`：`{ verdict, verdictLabel, note, updatedAt }`，只在教师复核过时出现；`SessionDTO` 同名字段一致。
 
@@ -174,6 +174,7 @@ RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeL
 
 - `action` 由策略引擎按优先级选定：迁移题已作答→`complete`；已出题未作答→`advance_transfer`；**必需证据缺失且尚未使用提示→`ask_evidence`（`blocked=true`、`canAct=false`、`suggestHintLevel=0`，拒绝在证据不足时给出具体计算示例）**；连续无进展≥2 轮→`escalate`；仍有未解决主张→`give_hint`；否则等待修正解释。
 - `agent.decidedBy`：`llm` 表示模型在允许动作集合里选择（先经 eino ReAct 调用只读工具核对），`rule` 表示规则决策；允许集合由 `PermittedActions` 给出，硬约束不开放选择。
+`agent.memory.similar`：`[{id,title,mainIssue,similarity}]`，按文本相似度召回的历史记录（最多 3 条，相似度 ≥0.3）。
 `agent.modelTools`：ReAct 本次真实调用过的只读工具列表 `[{name, purpose, result, durationMs}]`，没有经过 ReAct 时该字段省略。
 `agent.engine`：决策链路，`eino-react` / `single-shot` / `rule`；`agent.durationMs` 是本次决策耗时。
 

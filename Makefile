@@ -59,6 +59,10 @@ smoke:
 eval:
 	cd $(SERVER_DIR) && ZXQ_WRITE_EVAL=1 go test ./internal/api -run TestDemoCaseEvaluationMatrix -count=1
 
+# 智能体三条决策链路对比（需要配置大模型），输出 docs/AGENT_EVAL.md
+agent-eval:
+	cd $(SERVER_DIR) && go run ./cmd/agent-eval
+
 dev:
 	@echo "请分两个终端运行："
 	@echo "  cd $(SERVER_DIR) && go run ."
