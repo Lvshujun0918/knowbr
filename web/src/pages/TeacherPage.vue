@@ -306,6 +306,16 @@ onMounted(() => {
               <dd>{{ item.mainIssue || '—' }}</dd>
             </div>
             <div class="kv__row">
+              <dt>智能体</dt>
+              <dd>
+                <span v-if="item.record.lastEngine" class="tag tag--neutral">
+                  {{ item.record.lastEngine }}
+                  <template v-if="item.record.lastLatencyMs"> · {{ (item.record.lastLatencyMs / 1000).toFixed(1) }}s</template>
+                </span>
+                <span v-else>未运行</span>
+              </dd>
+            </div>
+            <div class="kv__row">
               <dt>提示等级</dt>
               <dd>
                 <template v-if="item.hintLevels && item.hintLevels.length > 0">

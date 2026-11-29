@@ -509,6 +509,8 @@ export interface RecordDTO {
   transferMaxScore: number
   teacherIntervention: boolean
   teacherReview?: TeacherReview
+  lastEngine?: string
+  lastLatencyMs?: number
 }
 
 export interface SessionListStorage {
@@ -616,11 +618,19 @@ export interface AgentRepeatedIssue {
   advice: string
 }
 
+export interface AgentSimilarCase {
+  id: string
+  title: string
+  mainIssue: string
+  similarity: number
+}
+
 export interface AgentMemory {
   lookedAt: number
   repeated: AgentRepeatedIssue[] | null
   mastered: string[] | null
   milestones: string[] | null
+  similar?: AgentSimilarCase[] | null
   note: string
 }
 
@@ -684,6 +694,9 @@ export interface RevisionResponse {
   revision: Revision
   revisions: Revision[]
   hintState: HintState
+  hints?: Hint[]
+  /** 智能体在修正后自动补的下一级提示；没有则为 null。 */
+  autoHint?: Hint | null
   improved: boolean
 }
 

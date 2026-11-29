@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { api } from '../../api/client'
 import type { AgentStep, AgentToolCall, AskTurn, Hint, HintState, Revision, Session, TransferState } from '../../types'
 import { errorMessage, formatDateTime, hintLevelLabel, progressLabel, progressTagKind } from '../../lib/utils'
@@ -56,7 +57,10 @@ async function submitRevision(): Promise<void> {
   revisionPending.value = true
   try {
     const res = await api.addRevision(props.session.id, revisionText.value)
-    emit('update', { hints: props.session.hints, hintState: res.hintState, revisions: res.revisions })
+    emit('update', { hints: res.hints ?? props.session.hints, hintState: res.hintState, revisions: res.revisions })
+    if (res.autoHint) {
+      hintNotice.value = `智能体已接着给出${hintLevelLabel(res.autoHint.level)}提示。`
+    }
     revisionText.value = ''
     // 修正解释会改变下一步判断，刷新一次智能体状态。
     loadAgent()
@@ -398,6 +402,15 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
                 <h3 class="card__subtitle">进展标记</h3>
                 <ul class="list list--tight">
                   <li v-for="(m, i) in agent.memory.milestones" :key="'ms' + i">{{ m }}</li>
+                </ul>
+              </div>
+              <div v-if="agent.memory.similar && agent.memory.similar.length > 0">
+                <h3 class="card__subtitle">相似的历史记录</h3>
+                <ul class="list list--tight">
+                  <li v-for="sim in agent.memory.similar" :key="sim.id">
+                    <RouterLink :to="`/session/${sim.id}`">{{ sim.title }}</RouterLink>
+                    <span class="side-note">相似度 {{ sim.similarity.toFixed(2) }}：{{ sim.mainIssue }}</span>
+                  </li>
                 </ul>
               </div>
               <p class="side-note">{{ agent.memory.note }}</p>
