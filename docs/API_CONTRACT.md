@@ -229,7 +229,10 @@ RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeL
 返回 `text/markdown` 或 `text/plain`（前端可用 `?download=1` 直接触发下载，或取文本后自行复制）。
 
 ### GET /api/teacher/overview
-`{ ok, records:[{record:RecordDTO, mainIssue, hintLevels[], summary, intervention}], commonIssues:[{code,label,count,recordIds[]}], byTaskType:[TeacherTaskStat], reviewOptions:[{code,label}], note, counts:{total,real,demo} }`
+`{ ok, records:[{record:RecordDTO, mainIssue, hintLevels[], summary, intervention}], commonIssues:[{code,label,count,recordIds[]}], byTaskType:[TeacherTaskStat], transferChecks:[TransferCheck], reviewOptions:[{code,label}], note, counts:{total,real,demo} }`
+
+**TransferCheck**：`{ recordId, title, taskType, taskTypeLabel, familyLabel, source, sourceLabel, selectionReason, dedupNote, similarityMax, threshold, duplicate, answered }`。
+`duplicate` 表示相似度达到阈值（当前 0.45），教师应复查该题是否与示例或历史题目过近；没有生成过迁移题的记录不出现在列表里。
 
 **TeacherTaskStat**：`{ code, label, records, demo, hintUsed, avgTopHintLevel, transferScored, avgTransferRate, intervention, reviewed }`。
 数字全部来自已有记录：`hintUsed` 只算用过提示的记录，`avgTopHintLevel` 取这些记录的最高提示等级平均值（保留一位小数）；`transferScored` 只算已作答的迁移题，`avgTransferRate` 为这些记录得分率（`score / maxScore`）的平均值。没有样本时两个平均值返回 `0`，前端应显示「—」，不得当成 0 分。
