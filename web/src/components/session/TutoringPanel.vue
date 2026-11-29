@@ -420,7 +420,9 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
               </div>
               <div class="chat__bubble chat__bubble--student"><p>{{ turn.question }}</p></div>
               <div class="chat__meta"><span class="tag tag--agent">智能体回答</span></div>
-              <div class="chat__bubble chat__bubble--hint"><p>{{ turn.answer }}</p></div>
+              <div class="chat__bubble chat__bubble--hint">
+                <p v-for="(line, j) in turn.answer.split('\n')" :key="'al' + j">{{ line }}</p>
+              </div>
             </div>
           </div>
           <div class="field">

@@ -522,6 +522,7 @@ func (c *LLMClient) AnswerQuestion(ctx context.Context, req AskRequest) (string,
 		"回答要具体、短，优先引用学生自己提交的数据；不得编造未提供的数字；" +
 		"材料不足以回答时，直接说明还缺什么，不要给猜测性结论；" +
 		"不要替学生写代码，也不要给出迁移题的参考答案；" +
+		"输出纯文本，不要用 Markdown 标记（星号、井号、反引号），分点用换行与 1. 2. 编号；" +
 		fmt.Sprintf("全文不超过 %d 字。", askMaxRunes)
 
 	raw, err := c.Chat(ctx, system, facts.String(), "")
