@@ -139,6 +139,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
                   <span v-if="!item.hint.socratic" class="tag tag--warning">直接排障步骤</span>
                   <span v-if="item.hint.requestedByStudent" class="tag tag--neutral">学生主动请求</span>
                   <span v-if="item.hint.targetKnowledge" class="tag tag--category">本轮目标：{{ item.hint.targetKnowledge }}</span>
+                  <span v-if="item.hint.source === 'llm'" class="tag tag--agent">大模型组织</span>
                   <time class="chat__time">{{ formatDateTime(item.hint.createdAt) }}</time>
                 </div>
                 <div class="chat__bubble chat__bubble--hint">
@@ -200,6 +201,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
           <template v-if="agent">
             <div class="tag-row">
               <span class="tag tag--agent">{{ agent.actionLabel }}</span>
+              <span class="tag tag--neutral">{{ agent.decidedBy === 'llm' ? '大模型在允许动作里选择' : '规则策略决定' }}</span>
               <span v-if="agent.blocked" class="tag tag--warning">已阻止直接给示例</span>
             </div>
             <p class="agent-card__title">{{ agent.title }}</p>

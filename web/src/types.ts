@@ -285,6 +285,8 @@ export interface Hint {
   why?: string
   targetKnowledge?: string
   addressesClaim?: string
+  /** 正文来源：llm 表示大模型改写，rule 表示规则模板。 */
+  source?: string
 }
 
 export interface Revision {
@@ -610,6 +612,8 @@ export interface AgentStep {
   memory?: AgentMemory | null
   decidedAt: string
   policyNote: string
+  /** 决策来源：rule 是确定性策略，llm 是模型在允许集合里选的。 */
+  decidedBy?: string
 }
 
 export interface HintResponse {

@@ -76,7 +76,6 @@ const view = new Bun.WebView({
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const js = (code) => view.evaluate(code);
 const bodyText = () => js("document.body.innerText");
-const pathname = () => js("location.pathname");
 
 async function waitFor(condJs, timeoutMs = 12000) {
   const t0 = Date.now();
@@ -121,12 +120,12 @@ try {
   // 1. 首页
   await view.navigate(`${base}/`);
   check("首页加载", await waitFor(`document.body.innerText.includes("知行桥")`));
-  check("首页展示覆盖范围卡片", await contains("已覆盖的教学场景"));
-  check(
-    "覆盖范围数字来自服务端",
-    /7 个任务类型/.test(await bodyText()),
-    (await bodyText()).match(/\d+ 个任务类型[^\n]*/)?.[0] ?? "",
+  check("首页展示覆盖范围面板", await contains("已覆盖的场景"));
+  // 数字改到左栏的三格事实条里：任务类型 / 典型误区规则 / 演示案例
+  const coverage = await js(
+    `JSON.stringify([...document.querySelectorAll('.hero__fact')].map((n) => n.innerText.replace(/\\s+/g, ' ').trim()))`,
   );
+  check("覆盖范围数字来自服务端", coverage.includes('7') && coverage.includes('16') && coverage.includes('10'), coverage);
 
   // 2. 体验演示案例 → 提交页
   check("点击「体验演示案例」", await clickText("体验演示案例"));
