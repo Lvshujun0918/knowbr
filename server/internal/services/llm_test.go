@@ -481,6 +481,9 @@ func TestReActDecisionCallsTools(t *testing.T) {
 	if len(step.ModelTools) == 0 || step.ModelTools[0].Name != "permitted_actions" {
 		t.Errorf("应记录模型调用过的工具，实际 %+v", step.ModelTools)
 	}
+	if step.Engine != AgentEngineReAct {
+		t.Errorf("应标记为 eino ReAct 链路，实际 %q", step.Engine)
+	}
 	if atomic.LoadInt32(&calls) < 2 {
 		t.Errorf("应至少两轮请求（工具调用 + 收尾），实际 %d", calls)
 	}

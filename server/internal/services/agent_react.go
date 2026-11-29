@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/components/tool"
@@ -46,6 +47,7 @@ func (c *LLMClient) DecideWithReAct(ctx context.Context, in AgentInput, base Age
 		return base, errors.New("当前状态只有一种合规动作")
 	}
 
+	started := time.Now()
 	tools, trace := reactTools(in, candidates)
 	cm, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{
 		BaseURL:   c.cfg.BaseURL,
@@ -78,6 +80,8 @@ func (c *LLMClient) DecideWithReAct(ctx context.Context, in AgentInput, base Age
 		return base, err
 	}
 	step.ModelTools = *trace
+	step.Engine = AgentEngineReAct
+	step.DurationMs = time.Since(started).Milliseconds()
 	return step, nil
 }
 
@@ -92,8 +96,8 @@ func maxTokensPtr(n int) *int {
 // reactTools 构造只读工具，并把每次调用记录成可展示的工具轨迹。
 func reactTools(in AgentInput, candidates []string) ([]tool.BaseTool, *[]AgentToolCall) {
 	trace := &[]AgentToolCall{}
-	record := func(name, purpose, result string) string {
-		*trace = append(*trace, AgentToolCall{Name: name, Purpose: purpose, Result: result})
+	record := func(name, purpose, result string, took time.Duration) string {
+		*trace = append(*trace, AgentToolCall{Name: name, Purpose: purpose, Result: result, DurationMs: took.Milliseconds()})
 		return result
 	}
 	noArgs := &schema.ToolInfo{Name: "", Desc: ""}
@@ -103,7 +107,9 @@ func reactTools(in AgentInput, candidates []string) ([]tool.BaseTool, *[]AgentTo
 		info.Name = name
 		info.Desc = desc
 		return &reactTool{info: info, run: func() string {
-			return record(name, desc, run())
+			t0 := time.Now()
+			out := run()
+			return record(name, desc, out, time.Since(t0))
 		}}
 	}
 

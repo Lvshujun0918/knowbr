@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"knowbr/server/internal/content"
@@ -39,6 +40,13 @@ var agentActionTitles = map[string]string{
 	AgentEscalate:        "规则模式的提示已难以推进，建议教师当面辅导",
 	AgentComplete:        "学习闭环已完成",
 }
+
+// 决策链路标记。
+const (
+	AgentEngineRule       = "rule"
+	AgentEngineSingleShot = "single-shot"
+	AgentEngineReAct      = "eino-react"
+)
 
 // 决策来源标记。
 const (
@@ -83,9 +91,10 @@ func PermittedActions(in AgentInput, base AgentStep) []string {
 // AgentToolCall 是一次真实执行的工具调用记录。
 // Result 是工具的返回摘要，学生与教师可以据此核对“智能体的判断依据是什么”。
 type AgentToolCall struct {
-	Name    string `json:"name"`
-	Purpose string `json:"purpose"`
-	Result  string `json:"result"`
+	Name       string `json:"name"`
+	Purpose    string `json:"purpose"`
+	Result     string `json:"result"`
+	DurationMs int64  `json:"durationMs"`
 }
 
 // AgentPlanItem 是智能体维护的分步计划。
@@ -134,6 +143,10 @@ type AgentStep struct {
 	DecidedBy string `json:"decidedBy"`
 	// ModelTools 是 ReAct 代理在本次决策里真实调用过的只读工具，供界面展示。
 	ModelTools []AgentToolCall `json:"modelTools,omitempty"`
+	// Engine 说明这一步由哪条链路产出：eino-react、single-shot 或 rule。
+	Engine string `json:"engine,omitempty"`
+	// DurationMs 是本次决策耗时，界面用来显示「用了多久」。
+	DurationMs int64 `json:"durationMs,omitempty"`
 }
 
 // AgentPolicyNote 说明这一步的性质，避免把确定性策略说成自由推理。
@@ -253,6 +266,7 @@ func DecideNextAction(in AgentInput) AgentStep {
 	step.ActionLabel = agentActionLabels[step.Action]
 	step.Title = agentActionTitles[step.Action]
 	step.DecidedBy = AgentDecidedByRule
+	step.Engine = AgentEngineRule
 	return step
 }
 
@@ -519,6 +533,7 @@ const agentReasonMaxRunes = 220
 // DecideWithLLM 让大模型在规则引擎允许的动作集合里选一步，并写清理由。
 // 允许集合由 PermittedActions 决定，模型只能在集合内部选择，不能跳过证据与流程约束。
 func (c *LLMClient) DecideWithLLM(ctx context.Context, in AgentInput, base AgentStep) (AgentStep, error) {
+	started := time.Now()
 	if !c.Available() {
 		return base, errors.New("未配置大模型 API Key")
 	}
@@ -631,6 +646,8 @@ func (c *LLMClient) DecideWithLLM(ctx context.Context, in AgentInput, base Agent
 	} else {
 		step.SuggestHintLevel = 0
 	}
+	step.Engine = AgentEngineSingleShot
+	step.DurationMs = time.Since(started).Milliseconds()
 	return step, nil
 }
 
