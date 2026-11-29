@@ -220,6 +220,17 @@ RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeL
 ```
 `rubric` 与 `disclaimer` 在作答前也要展示；`referenceAnswer`/`expectedPoints` 只能在作答后出现；`source` 必须与 `generationNote` 一起展示，避免把模板组合说成开放式动态生成。
 
+### GET /api/sessions/:id/agent/stream
+SSE 流：`text/event-stream`，事件依次为
+
+- `started`：`{decidedBy, engine}`，规则引擎先给出基线决策
+- `status`：`{message}`，提示正在核对材料或降级
+- `thinking` / `tool_start` / `tool_end`：ReAct 过程；`tool_end` 带 `{name,result,durationMs}`
+- `decision`：完整的 AgentStep（与 `GET /api/sessions/:id/agent` 返回一致）
+- `done`：`{engine, durationMs}`
+
+流只做决策，不写库；要执行动作仍调用 `POST /agent/step`。SSE 不可用时前端退回 `GET /agent`。
+
 ### GET /api/sessions/:id/summary
 `{ ok, summary: Summary, markdown: "Markdown 文本", teacherSummary: "文本" }`
 
