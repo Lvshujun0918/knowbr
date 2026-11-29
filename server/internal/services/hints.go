@@ -293,7 +293,7 @@ func (c *LLMClient) EnhanceHint(ctx context.Context, req HintRequest, base model
 	system := "你是《人工智能基础》课程的实验助教，负责把一条已经确定好的分层提示改写成更自然的表达。" +
 		"必须遵守：只围绕给定的知识点与任务类型；不得引入未提供的数字；不得提及其它任务类型的概念；" +
 		"不得直接给出最终答案或完整解法；一级提示只给观察方向并以问句收尾；" +
-		fmt.Sprintf("全文不超过 %d 字；只输出 JSON。", hintLLMMaxRunes)
+		fmt.Sprintf("全文不超过 %d 字。只输出 JSON，结构为 {\"content\":\"提示正文\",\"why\":\"一句理由\"}。", hintLLMMaxRunes)
 
 	raw, err := c.Chat(ctx, system, facts.String(), "")
 	if err != nil {
@@ -302,11 +302,13 @@ func (c *LLMClient) EnhanceHint(ctx context.Context, req HintRequest, base model
 	var parsed struct {
 		Content string `json:"content"`
 		Why     string `json:"why"`
+		Hint    string `json:"提示"`
+		Text    string `json:"text"`
 	}
 	if err := json.Unmarshal([]byte(extractJSONObject(raw)), &parsed); err != nil {
 		return base, fmt.Errorf("提示不是有效 JSON：%w", err)
 	}
-	text := strings.TrimSpace(parsed.Content)
+	text := strings.TrimSpace(firstNonEmpty(parsed.Content, parsed.Hint, parsed.Text))
 	if text == "" {
 		return base, errors.New("模型没有给出提示正文")
 	}
