@@ -173,7 +173,8 @@ RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeL
 约定：
 
 - `action` 由策略引擎按优先级选定：迁移题已作答→`complete`；已出题未作答→`advance_transfer`；**必需证据缺失且尚未使用提示→`ask_evidence`（`blocked=true`、`canAct=false`、`suggestHintLevel=0`，拒绝在证据不足时给出具体计算示例）**；连续无进展≥2 轮→`escalate`；仍有未解决主张→`give_hint`；否则等待修正解释。
-- `agent.decidedBy`：`llm` 表示模型在允许动作集合里选择，`rule` 表示规则决策；允许集合由 `PermittedActions` 给出，硬约束不开放选择。
+- `agent.decidedBy`：`llm` 表示模型在允许动作集合里选择（先经 eino ReAct 调用只读工具核对），`rule` 表示规则决策；允许集合由 `PermittedActions` 给出，硬约束不开放选择。
+`agent.modelTools`：ReAct 本次真实调用过的只读工具列表 `[{name, purpose, result}]`，没有经过 ReAct 时该字段省略。
 
 `give_hint` 时 `POST /agent/step` 会按 `suggestHintLevel` **自动**生成提示（`requestedByStudent=false`）；`escalate` 时写入教师介入标记，重复调用不重复记录；其余动作不改变会话状态，仅返回决策。
 - `tools` 是真实执行的工具轨迹（证据完备性、混淆矩阵指标、提示与修正进度、本机历史查询），不是装饰性文案；未提交矩阵时指标工具明确返回“未计算”。
