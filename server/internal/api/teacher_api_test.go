@@ -183,3 +183,34 @@ func TestTeacherTaskStatsFollowRealRecords(t *testing.T) {
 		t.Errorf("教师视图需说明统计口径：%s", note)
 	}
 }
+
+// 迁移题来源与去重核对：教师视图要能看到来源、相似度与阈值判定。
+func TestTeacherTransferChecks(t *testing.T) {
+	h := newTestHandler(t, filepath.Join(t.TempDir(), "transfer-checks.db"))
+	_, created := do(t, h, http.MethodPost, "/api/sessions", demoSubmission(t, "case-imbalance"))
+	id := digStr(t, created, "session", "id")
+	if rec, _ := do(t, h, http.MethodPost, "/api/sessions/"+id+"/transfer/question", nil); rec.Code != http.StatusOK {
+		t.Fatalf("生成迁移题失败：%d", rec.Code)
+	}
+	_, overview := do(t, h, http.MethodGet, "/api/teacher/overview", nil)
+	checks := digList(t, overview, "transferChecks")
+	if len(checks) != 1 {
+		t.Fatalf("应有一条迁移题核对记录，实际 %d", len(checks))
+	}
+	row := checks[0].(map[string]any)
+	if got := digStr(t, row, "recordId"); got != id {
+		t.Errorf("记录 ID 不对：%s", got)
+	}
+	if got := digStr(t, row, "sourceLabel"); got == "" {
+		t.Error("应给出题目来源标签")
+	}
+	if got := digNum(t, row, "threshold"); got != 0.45 {
+		t.Errorf("相似度阈值应为 0.45，实际 %v", got)
+	}
+	if dup, ok := row["duplicate"].(bool); !ok || dup {
+		t.Errorf("本机首次出题不应判定为重复，实际 %v", row["duplicate"])
+	}
+	if got := digStr(t, row, "dedupNote"); !strings.Contains(got, "相似度") {
+		t.Errorf("应给出重复检查说明：%q", got)
+	}
+}

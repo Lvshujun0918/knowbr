@@ -111,6 +111,43 @@ func (s *Server) ClearTeacherReview(c *gin.Context) {
 	c.JSON(200, gin.H{"ok": true, "recordId": sess.ID})
 }
 
+// transferChecks 列出每条记录的迁移题来源与去重结果，供教师批量核对。
+// 相似度阈值取自规则库，达到阈值即为「与示例或历史题目过近」，需要复查。
+func transferChecks(list []models.Session) []gin.H {
+	out := make([]gin.H, 0, len(list))
+	for i := range list {
+		ts, ok := decodeJSON[services.TransferState](list[i].TransferJSON)
+		if !ok || ts.ItemID == "" {
+			continue
+		}
+		diag, _ := decodeJSON[services.Diagnosis](list[i].DiagnosisJSON)
+		taskCode := diag.TaskType
+		if taskCode == "" {
+			taskCode = content.TaskGeneric
+		}
+		title := list[i].ExperimentTitle
+		if strings.TrimSpace(title) == "" {
+			title = "未命名实验"
+		}
+		out = append(out, gin.H{
+			"recordId":        list[i].ID,
+			"title":           title,
+			"taskType":        taskCode,
+			"taskTypeLabel":   content.TaskTypeLabel(taskCode),
+			"familyLabel":     ts.FamilyLabel,
+			"source":          ts.Source,
+			"sourceLabel":     ts.SourceLabel,
+			"selectionReason": ts.SelectionReason,
+			"dedupNote":       ts.DedupNote,
+			"similarityMax":   ts.SimilarityMax,
+			"threshold":       content.SimilarityThreshold,
+			"duplicate":       ts.SimilarityMax >= content.SimilarityThreshold,
+			"answered":        ts.Answered,
+		})
+	}
+	return out
+}
+
 // teacherTaskStats 按任务类型汇总本机记录。
 // 数字全部来自已有记录：平均最高提示等级按实际用过的等级算，得分率按实际作答算，
 // 没有作答或没有用过提示的记录只计入记录数，不参与对应的平均。

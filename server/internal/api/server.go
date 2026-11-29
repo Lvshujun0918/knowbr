@@ -248,13 +248,14 @@ func (s *Server) TeacherOverview(c *gin.Context) {
 		note = note + " 其中 " + itoa(demo) + " 条是预置模拟案例，只用于演示。"
 	}
 	c.JSON(200, gin.H{
-		"ok":            true,
-		"records":       records,
-		"commonIssues":  commonIssues(list),
-		"byTaskType":    teacherTaskStats(list),
-		"reviewOptions": teacherVerdicts,
-		"note":          note,
-		"counts":        gin.H{"total": len(list), "real": real, "demo": demo},
+		"ok":             true,
+		"records":        records,
+		"commonIssues":   commonIssues(list),
+		"byTaskType":     teacherTaskStats(list),
+		"transferChecks": transferChecks(list),
+		"reviewOptions":  teacherVerdicts,
+		"note":           note,
+		"counts":         gin.H{"total": len(list), "real": real, "demo": demo},
 	})
 }
 
