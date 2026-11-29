@@ -275,6 +275,16 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
               <p class="side-note">{{ agent.memory.note }}</p>
             </UiDisclosure>
 
+            <div v-if="agent.modelTools && agent.modelTools.length > 0" class="agent-card__tools">
+              <h3 class="card__subtitle">模型调用过的工具</h3>
+              <ul class="list list--tight">
+                <li v-for="(t, i) in agent.modelTools" :key="'mt' + i">
+                  <strong>{{ t.name }}</strong>
+                  <div class="side-note">{{ t.result }}</div>
+                </li>
+              </ul>
+            </div>
+
             <p class="side-note agent-card__policy">{{ agent.policyNote }}</p>
           </template>
           <p v-else-if="agentError" class="form-error" role="alert">{{ agentError }}</p>

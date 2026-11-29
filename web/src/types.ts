@@ -631,6 +631,8 @@ export interface AgentStep {
   policyNote: string
   /** 决策来源：rule 是确定性策略，llm 是模型在允许集合里选的。 */
   decidedBy?: string
+  /** ReAct 代理本次真实调用过的只读工具。 */
+  modelTools?: AgentToolCall[] | null
 }
 
 export interface HintResponse {
