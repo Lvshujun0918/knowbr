@@ -176,6 +176,12 @@ func (s *Server) AgentStepEndpoint(c *gin.Context) {
 		resp["executedNote"] = "当前状态没有需要系统自动执行的动作，请按建议的下一步继续。"
 	}
 
+	// 不论这一步有没有产生副作用，都把「最近一次决策链路」落到会话上，教师视图可核对。
+	sess.UpdatedAt = time.Now().UTC()
+	if err := s.store.Save(sess); err != nil {
+		fail(c, 500, "INTERNAL", "保存智能体决策记录失败："+err.Error(), "")
+		return
+	}
 	resp["session"] = s.sessionDTO(sess)
 	c.JSON(200, resp)
 }
