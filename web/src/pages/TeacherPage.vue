@@ -2,7 +2,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api, exportUrl } from '../api/client'
-import type { CommonIssue, TeacherCounts, TeacherRecord, TeacherTaskStat, TeacherVerdictOption } from '../types'
+import type {
+  CommonIssue,
+  TeacherCounts,
+  TeacherRecord,
+  TeacherTaskStat,
+  TeacherTransferCheck,
+  TeacherVerdictOption,
+} from '../types'
 import { copyText, errorMessage, formatDateTime, pct } from '../lib/utils'
 import AlertBox from '../components/AlertBox.vue'
 import StateBlock from '../components/StateBlock.vue'
@@ -12,6 +19,8 @@ const records = ref<TeacherRecord[]>([])
 const commonIssues = ref<CommonIssue[]>([])
 const counts = ref<TeacherCounts | null>(null)
 const byTaskType = ref<TeacherTaskStat[]>([])
+const transferChecks = ref<TeacherTransferCheck[]>([])
+const onlyFlagged = ref(false)
 const reviewOptions = ref<TeacherVerdictOption[]>([])
 const note = ref('')
 const loading = ref(true)
@@ -30,6 +39,14 @@ const reviewMessages = ref<Record<string, string>>({})
 
 /** 复核选项转成下拉需要的结构；标签仍然来自服务端。 */
 const verdictOptions = computed(() => reviewOptions.value.map((o) => ({ value: o.code, label: o.label })))
+
+/** 迁移题里被判定为「与示例或历史题目过近」的条数。 */
+const flaggedCount = computed(() => transferChecks.value.filter((c) => c.duplicate).length)
+
+/** 勾选「只看需复查」时只留过近的题目。 */
+const visibleChecks = computed(() =>
+  onlyFlagged.value ? transferChecks.value.filter((c) => c.duplicate) : transferChecks.value,
+)
 
 const titleById = computed(() => {
   const m = new Map<string, string>()
@@ -58,6 +75,7 @@ async function load(silent = false): Promise<void> {
     commonIssues.value = res.commonIssues
     counts.value = res.counts
     byTaskType.value = res.byTaskType ?? []
+    transferChecks.value = res.transferChecks ?? []
     reviewOptions.value = res.reviewOptions ?? []
     note.value = res.note
     seedDrafts(res.records)
@@ -208,6 +226,54 @@ onMounted(() => {
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section class="card" aria-labelledby="transfer-checks-title">
+        <h2 id="transfer-checks-title" class="card__title">迁移题来源与去重</h2>
+        <p class="side-note">
+          题目由规则模板组合生成，生成后与示例情境、本机历史题目比对字符二元组相似度；达到阈值判为过近，需要复查。
+        </p>
+        <p v-if="transferChecks.length === 0" class="state-block__message">还没有生成过迁移题。</p>
+        <template v-else>
+          <div class="tag-row">
+            <span class="tag tag--neutral">共 {{ transferChecks.length }} 道</span>
+            <span v-if="flaggedCount > 0" class="tag tag--warning">{{ flaggedCount }} 道需复查</span>
+            <label class="tag-row__label">
+              <input v-model="onlyFlagged" type="checkbox" />
+              只看需复查
+            </label>
+          </div>
+          <div class="table-scroll">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th scope="col">记录</th>
+                  <th scope="col">任务类型</th>
+                  <th scope="col">题目族</th>
+                  <th scope="col">来源</th>
+                  <th scope="col">最高相似度 / 阈值</th>
+                  <th scope="col">结论</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="c in visibleChecks" :key="c.recordId">
+                  <td>
+                    <RouterLink :to="`/session/${c.recordId}`" class="record-title">{{ c.title }}</RouterLink>
+                  </td>
+                  <td>{{ c.taskTypeLabel }}</td>
+                  <td>{{ c.familyLabel || '—' }}</td>
+                  <td>{{ c.sourceLabel || c.source }}</td>
+                  <td class="table__nowrap">{{ c.similarityMax.toFixed(2) }} / {{ c.threshold.toFixed(2) }}</td>
+                  <td>
+                    <span class="tag" :class="c.duplicate ? 'tag--warning' : 'tag--success'">
+                      {{ c.duplicate ? '需复查' : '通过' }}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
       </section>
 
       <StateBlock

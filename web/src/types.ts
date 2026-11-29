@@ -548,6 +548,23 @@ export interface TeacherTaskStat {
   reviewed: number
 }
 
+/** 迁移题来源与去重核对行。 */
+export interface TeacherTransferCheck {
+  recordId: string
+  title: string
+  taskType: string
+  taskTypeLabel: string
+  familyLabel: string
+  source: string
+  sourceLabel: string
+  selectionReason: string
+  dedupNote: string
+  similarityMax: number
+  threshold: number
+  duplicate: boolean
+  answered: boolean
+}
+
 /** 复核结论选项，标签由服务端给出，前后端不各写一份。 */
 export interface TeacherVerdictOption {
   code: string
@@ -681,6 +698,7 @@ export interface TeacherOverviewResponse {
   note: string
   counts: TeacherCounts
   byTaskType: TeacherTaskStat[]
+  transferChecks: TeacherTransferCheck[]
   reviewOptions: TeacherVerdictOption[]
 }
 
