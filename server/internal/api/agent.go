@@ -206,29 +206,48 @@ func (s *Server) AgentStream(c *gin.Context) {
 
 	in := s.agentInput(sess)
 	base := services.DecideNextAction(in)
-	step := base
 	send("started", gin.H{"decidedBy": base.DecidedBy, "engine": base.Engine})
 
-	if s.llm.Available() {
-		send("status", gin.H{"message": "正在核对材料、指标与历史记录"})
-		reactCtx, reactCancel := context.WithTimeout(c.Request.Context(), agentReActTimeout)
-		enhanced, err := s.llm.DecideWithReActWithProgress(reactCtx, in, base, func(ev services.AgentEvent) {
-			send(ev.Type, ev)
-		})
-		reactCancel()
-		if err == nil {
-			step = enhanced
-		} else {
-			log.Printf("ReAct 决策失败，退回单轮决策：%v", err)
-			send("status", gin.H{"message": "工具核对没有走通，改用单轮决策"})
-			llmCtx, cancel := context.WithTimeout(c.Request.Context(), agentLLMTimeout)
-			if enhanced, err := s.llm.DecideWithLLM(llmCtx, in, base); err == nil {
-				step = enhanced
+	// 决策放到 goroutine 里跑，事件经 channel 回到本 goroutine 写出：
+	// ResponseWriter 只在处理请求的 goroutine 里写，工具回调不会直接碰它。
+	events := make(chan services.AgentEvent, 64)
+	done := make(chan services.AgentStep, 1)
+	go func() {
+		defer close(events)
+		step := s.decideWithFallback(c.Request.Context(), in, base, func(ev services.AgentEvent) {
+			select {
+			case events <- ev:
+			default:
 			}
-			cancel()
-		}
-	}
+		})
+		done <- step
+	}()
 
+	for ev := range events {
+		send(ev.Type, ev)
+	}
+	step := <-done
 	send("decision", step)
 	send("done", gin.H{"engine": step.Engine, "durationMs": step.DurationMs})
+}
+
+// decideWithFallback 依次尝试 ReAct 与单轮决策，都失败就返回规则决策。
+func (s *Server) decideWithFallback(ctx context.Context, in services.AgentInput, base services.AgentStep, onEvent func(services.AgentEvent)) services.AgentStep {
+	if !s.llm.Available() {
+		return base
+	}
+	reactCtx, reactCancel := context.WithTimeout(context.WithoutCancel(ctx), agentReActTimeout)
+	enhanced, err := s.llm.DecideWithReActWithProgress(reactCtx, in, base, onEvent)
+	reactCancel()
+	if err == nil {
+		return enhanced
+	}
+	log.Printf("ReAct 决策失败，退回单轮决策：%v", err)
+
+	llmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), agentLLMTimeout)
+	defer cancel()
+	if step, err := s.llm.DecideWithLLM(llmCtx, in, base); err == nil {
+		return step
+	}
+	return base
 }
