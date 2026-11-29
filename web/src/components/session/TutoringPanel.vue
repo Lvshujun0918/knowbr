@@ -82,6 +82,23 @@ const busy = computed(() => hintPending.value !== 0 || revisionPending.value || 
 
 const agent = ref<AgentStep | null>(null)
 const agentPending = ref(false)
+/** 决策链路的中文名，让「这一步是谁定的」一眼可见。 */
+const engineLabel = computed(() => {
+  switch (agent.value?.engine) {
+    case 'eino-react':
+      return 'eino ReAct'
+    case 'single-shot':
+      return '单轮决策'
+    case 'rule':
+      return '规则策略'
+    default:
+      return agent.value?.decidedBy === 'llm' ? '大模型决策' : '规则策略'
+  }
+})
+const agentSeconds = computed(() => {
+  const ms = agent.value?.durationMs ?? 0
+  return ms > 0 ? `${(ms / 1000).toFixed(1)}s` : ''
+})
 const agentNote = ref('')
 const agentError = ref('')
 
@@ -197,7 +214,17 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
 
       <aside class="panel-side">
         <div class="card agent-card">
-          <h2 class="card__title">智能体决策</h2>
+          <div class="agent-console__head">
+            <div>
+              <h2 class="card__title">智能体</h2>
+              <p class="agent-console__meta">
+                <span class="agent-engine">{{ engineLabel }}</span>
+                <span v-if="agentSeconds">· {{ agentSeconds }}</span>
+                <span v-if="agent?.modelTools?.length">· {{ agent.modelTools.length }} 次工具调用</span>
+              </p>
+            </div>
+            <span class="agent-dot" :class="{ 'is-live': agentPending }" aria-hidden="true"></span>
+          </div>
           <template v-if="agent">
             <div class="tag-row">
               <span class="tag tag--agent">{{ agent.actionLabel }}</span>
@@ -206,6 +233,33 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
             </div>
             <p class="agent-card__title">{{ agent.title }}</p>
             <p class="side-note">决策依据：{{ agent.reason }}</p>
+
+            <div v-if="(agent.modelTools && agent.modelTools.length > 0) || agentPending" class="agent-run">
+              <h3 class="card__subtitle">工作记录</h3>
+              <ol class="agent-run__list">
+                <li
+                  v-for="(t, i) in agent.modelTools ?? []"
+                  :key="'mt' + i"
+                  class="agent-run__item"
+                >
+                  <span class="agent-run__index">{{ String(i + 1).padStart(2, '0') }}</span>
+                  <div class="agent-run__body">
+                    <div class="agent-run__head">
+                      <span class="agent-run__name">{{ t.name }}</span>
+                      <span v-if="t.durationMs && t.durationMs > 0" class="agent-run__ms">{{ t.durationMs }} ms</span>
+                    </div>
+                    <p class="agent-run__result">{{ t.result }}</p>
+                  </div>
+                </li>
+                <li v-if="agentPending" class="agent-run__item is-live">
+                  <span class="agent-run__index">…</span>
+                  <div class="agent-run__body">
+                    <span class="agent-run__name">正在核对材料、提示进度与本机历史</span>
+                  </div>
+                </li>
+              </ol>
+            </div>
+
 
             <div v-if="agent.requires && agent.requires.length > 0" class="agent-card__requires">
               <h3 class="card__subtitle">需要你补充的材料</h3>
@@ -237,7 +291,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
               </ol>
             </div>
 
-            <UiDisclosure v-if="agent.tools && agent.tools.length > 0" class="mt-3 agent-card__tools" title="智能体运行了哪些检查？">
+            <UiDisclosure v-if="agent.tools && agent.tools.length > 0" class="mt-3 agent-card__tools" title="规则引擎的检查轨迹">
               <ul class="list list--tight">
                 <li v-for="(tool, i) in agent.tools" :key="'tool' + i">
                   <strong>{{ tool.purpose }}</strong>
@@ -274,16 +328,6 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
               </div>
               <p class="side-note">{{ agent.memory.note }}</p>
             </UiDisclosure>
-
-            <div v-if="agent.modelTools && agent.modelTools.length > 0" class="agent-card__tools">
-              <h3 class="card__subtitle">模型调用过的工具</h3>
-              <ul class="list list--tight">
-                <li v-for="(t, i) in agent.modelTools" :key="'mt' + i">
-                  <strong>{{ t.name }}</strong>
-                  <div class="side-note">{{ t.result }}</div>
-                </li>
-              </ul>
-            </div>
 
             <p class="side-note agent-card__policy">{{ agent.policyNote }}</p>
           </template>

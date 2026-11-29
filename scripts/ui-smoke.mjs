@@ -145,7 +145,7 @@ try {
   // 4. 分层辅导 + 智能体自主决定
   check("点击「进入分层辅导」", await clickText("进入分层辅导"));
   check("辅导面板可见", await waitFor(`document.body.innerText.includes("辅导对话")`));
-  check("智能体决策卡片可见", await waitFor(`document.body.innerText.includes("智能体决策")`, 15000));
+  check("智能体工作台可见", await waitFor(`!!document.querySelector('.agent-card .agent-console__meta')`, 15000));
   const hintsBefore = await js(`document.querySelectorAll(".chat__item--hint").length`);
   check("点击「让智能体决定下一步」", await clickText("让智能体决定下一步"));
   check(

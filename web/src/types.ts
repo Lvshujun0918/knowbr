@@ -590,6 +590,8 @@ export interface AgentToolCall {
   name: string
   purpose: string
   result: string
+  /** 这次工具调用的耗时（毫秒），规则工具可能为 0。 */
+  durationMs?: number
 }
 
 export interface AgentPlanItem {
@@ -633,6 +635,10 @@ export interface AgentStep {
   decidedBy?: string
   /** ReAct 代理本次真实调用过的只读工具。 */
   modelTools?: AgentToolCall[] | null
+  /** 决策链路：eino-react / single-shot / rule。 */
+  engine?: string
+  /** 本次决策耗时（毫秒）。 */
+  durationMs?: number
 }
 
 export interface HintResponse {
