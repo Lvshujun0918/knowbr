@@ -335,6 +335,30 @@ func (s *Server) AddRevision(c *gin.Context) {
 		sess.Status = models.StatusTutoring
 	}
 	sess.UpdatedAt = time.Now().UTC()
+
+	// 修正解释提交后，智能体接着判断下一步：如果仍需提示，就直接给出下一级，
+	// 学生不用再点一次；要等学生作答或补材料的动作保持不动。
+	var autoHint *models.Hint
+	hints, _ := decodeJSON[[]models.Hint](sess.HintsJSON)
+	newState := res.State
+	if s.llm.Available() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 35*time.Second)
+		in := s.agentInput(sess)
+		next := s.decideWithFallback(ctx, in, services.DecideNextAction(in), nil)
+		if next.Action == services.AgentGiveHint {
+			if h, st, err := s.buildHint(ctx, sess, next.SuggestHintLevel, false); err == nil {
+				if !hasHintLevel(hints, h.Level) {
+					hints = append(hints, h)
+					sess.HintsJSON = encodeJSON(hints)
+					newState = st
+					sess.HintStateJSON = encodeJSON(st)
+					autoHint = &h
+				}
+			}
+		}
+		cancel()
+	}
+
 	if err := s.store.Save(sess); err != nil {
 		fail(c, 500, "INTERNAL", "保存解释失败："+err.Error(), "")
 		return
@@ -343,7 +367,9 @@ func (s *Server) AddRevision(c *gin.Context) {
 		"ok":        true,
 		"revision":  res.Revision,
 		"revisions": revisions,
-		"hintState": res.State,
+		"hintState": newState,
+		"hints":     hints,
+		"autoHint":  autoHint,
 		"improved":  res.Improved,
 	})
 }
@@ -783,4 +809,14 @@ func commonIssues(list []models.Session) []gin.H {
 		return fmt.Sprint(out[i]["label"]) < fmt.Sprint(out[j]["label"])
 	})
 	return out
+}
+
+// hasHintLevel 判断某一级提示是否已经给过。
+func hasHintLevel(hints []models.Hint, level int) bool {
+	for _, h := range hints {
+		if h.Level == level {
+			return true
+		}
+	}
+	return false
 }

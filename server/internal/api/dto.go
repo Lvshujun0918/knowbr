@@ -147,6 +147,8 @@ func (s *Server) recordDTO(sess *models.Session) models.RecordDTO {
 		TransferMaxScore:    maxScore,
 		TeacherIntervention: sess.TeacherIntervention,
 		TeacherReview:       teacherReviewView(sess),
+		LastEngine:          sess.LastEngine,
+		LastLatencyMs:       sess.LastLatencyMs,
 	}
 }
 

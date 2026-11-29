@@ -549,3 +549,35 @@ func TestAnswerQuestionRejectsOutOfScopeQuestion(t *testing.T) {
 		t.Fatal("跨任务提问应被拒绝")
 	}
 }
+
+func TestAttachSimilarCasesRanksByText(t *testing.T) {
+	mk := func(id, title, issue string) models.Session {
+		raw, _ := json.Marshal(Diagnosis{MainIssue: issue})
+		return models.Session{ID: id, ExperimentTitle: title, DiagnosisJSON: string(raw)}
+	}
+	current := Diagnosis{MainIssue: "只用整体准确率评价模型，忽略类别 B、C 的召回率"}
+	mem := &AgentMemory{}
+	history := []models.Session{
+		mk("a", "高度相似", "只用整体准确率评价模型，忽略类别召回率"),
+		mk("b", "无关记录", "环境报错，依赖版本冲突，需要先排查导入失败"),
+		mk("c", "中等相似", "准确率很高但类别不平衡，忽视少数类"),
+	}
+	attachSimilarCases(mem, current, history)
+	if len(mem.Similar) == 0 {
+		t.Fatal("应召回至少一条相似记录")
+	}
+	if mem.Similar[0].ID != "a" {
+		t.Errorf("最相似的应是 a，实际 %s", mem.Similar[0].ID)
+	}
+	for _, item := range mem.Similar {
+		if item.ID == "b" {
+			t.Errorf("无关记录不应被召回：%+v", item)
+		}
+		if item.Similarity < 0.3 {
+			t.Errorf("相似度低于阈值：%+v", item)
+		}
+	}
+	if len(mem.Similar) > 3 {
+		t.Errorf("最多返回 3 条，实际 %d", len(mem.Similar))
+	}
+}

@@ -109,6 +109,9 @@ func (s *Server) AgentStepEndpoint(c *gin.Context) {
 		return
 	}
 	decision := s.agentDecision(c.Request.Context(), sess)
+	// 记录最近一次决策链路与耗时，教师视图可据此核对智能体是否在工作。
+	sess.LastEngine = decision.Engine
+	sess.LastLatencyMs = int(decision.DurationMs)
 
 	resp := gin.H{"ok": true, "agent": decision, "executed": false, "executedNote": ""}
 	switch decision.Action {

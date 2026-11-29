@@ -134,6 +134,8 @@ type Session struct {
 	CategoriesCSV       string `gorm:"size:255" json:"-"`
 	PrimaryArchetype    string `gorm:"size:10" json:"primaryArchetype"`
 	TransferScore       int    `json:"transferScore"` // -1 表示尚未评分
+	LastEngine          string `gorm:"size:20" json:"-"`
+	LastLatencyMs       int    `json:"-"`
 	TeacherIntervention bool   `json:"teacherIntervention"`
 	TeacherSummary      string `gorm:"type:text" json:"teacherSummary"`
 
@@ -210,4 +212,6 @@ type RecordDTO struct {
 	TransferMaxScore    int                `json:"transferMaxScore"`
 	TeacherIntervention bool               `json:"teacherIntervention"`
 	TeacherReview       *TeacherReviewView `json:"teacherReview,omitempty"`
+	LastEngine          string             `json:"lastEngine,omitempty"`
+	LastLatencyMs       int                `json:"lastLatencyMs,omitempty"`
 }
