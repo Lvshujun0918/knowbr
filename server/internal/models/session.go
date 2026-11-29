@@ -45,6 +45,8 @@ type Hint struct {
 	Why                string `json:"why,omitempty"`
 	TargetKnowledge    string `json:"targetKnowledge,omitempty"`
 	AddressesClaim     string `json:"addressesClaim,omitempty"`
+	// Source 标注正文由谁组织：llm 表示大模型改写，rule 表示规则模板。
+	Source string `json:"source,omitempty"`
 }
 
 // Revision 是学生提交的一次修正解释及其反馈。

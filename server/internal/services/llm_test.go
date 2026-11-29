@@ -11,6 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"knowbr/server/internal/content"
+	"knowbr/server/internal/models"
 )
 
 func testLLMClient(t *testing.T, handler http.HandlerFunc) (*LLMClient, *httptest.Server) {
@@ -294,5 +297,149 @@ func TestLLMEmptyContentIsAnError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "ZXQ_LLM_MAX_TOKENS") {
 		t.Errorf("空内容错误应提示调大输出上限：%v", err)
+	}
+}
+
+// chatJSON 让模型返回一段 JSON 文本（包在 message.content 里）。
+func chatJSON(t *testing.T, v any) string {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return chatBody(string(raw))
+}
+
+func hintFixture() (HintRequest, models.Hint) {
+	diag := Diagnosis{
+		TaskType:         content.TaskClassification,
+		PrimaryArchetype: "E1",
+		MainIssue:        "只用整体准确率评价模型，忽略类别 B、C 的召回率为 0。",
+		Evidence:         []string{"总样本 1000，正确 900，准确率 90%"},
+	}
+	metrics := &MatrixMetrics{Total: 1000, Correct: 900, Accuracy: 0.9, MacroF1: 0.316}
+	req := HintRequest{
+		Level:        1,
+		Diagnosis:    diag,
+		Metrics:      metrics,
+		TaskType:     content.TaskClassification,
+		LatestAnswer: "准确率 90%，说明模型不错。",
+	}
+	base := models.Hint{Level: 1, Content: "模板：请先看混淆矩阵里 B、C 两行的样本去向。", Socratic: true}
+	return req, base
+}
+
+func TestEnhanceHintUsesModelTextWhenValid(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatJSON(t, map[string]string{
+			"content": "先看混淆矩阵里 B 类那 90 个样本被预测成了哪一类？",
+			"why":     "针对类别不平衡下的召回率理解。",
+		})))
+	})
+	defer srv.Close()
+	req, base := hintFixture()
+	got, err := client.EnhanceHint(context.Background(), req, base)
+	if err != nil {
+		t.Fatalf("合规输出不应报错：%v", err)
+	}
+	if got.Source != HintSourceLLM {
+		t.Errorf("来源应标为 llm，实际 %s", got.Source)
+	}
+	if got.Content == base.Content {
+		t.Error("提示正文应被模型改写")
+	}
+}
+
+func TestEnhanceHintRejectsFabricatedNumber(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatJSON(t, map[string]string{
+			"content": "你的宏平均 F1 只有 0.42，先看 B 类的召回率是多少？",
+		})))
+	})
+	defer srv.Close()
+	req, base := hintFixture()
+	if _, err := client.EnhanceHint(context.Background(), req, base); err == nil {
+		t.Fatal("编造 0.42 应被拒绝")
+	}
+}
+
+func TestEnhanceHintRejectsCrossTaskConcept(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatJSON(t, map[string]string{
+			"content": "先做一次梯度裁剪，再回来看召回率是多少？",
+		})))
+	})
+	defer srv.Close()
+	req, base := hintFixture()
+	if _, err := client.EnhanceHint(context.Background(), req, base); err == nil {
+		t.Fatal("回到其它任务概念应被拒绝")
+	}
+}
+
+func TestEnhanceHintRequiresQuestionAtLevel1(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatJSON(t, map[string]string{
+			"content": "你应该逐类计算召回率，然后重新评估模型。",
+		})))
+	})
+	defer srv.Close()
+	req, base := hintFixture()
+	if _, err := client.EnhanceHint(context.Background(), req, base); err == nil {
+		t.Fatal("一级提示不是问句应被拒绝")
+	}
+}
+
+func agentFixture() AgentInput {
+	diag := Diagnosis{
+		TaskType:  content.TaskClassification,
+		MainIssue: "只用整体准确率评价模型。",
+		Claims: []Claim{{
+			ID:             "c1",
+			KnowledgePoint: "类别不平衡下的召回率",
+			Status:         ClaimPartial,
+		}},
+	}
+	return AgentInput{
+		Status:    models.StatusTutoring,
+		TaskType:  content.TaskClassification,
+		Diagnosis: diag,
+		Hints:     []models.Hint{{Level: 1, Content: "一级提示"}},
+		HintState: models.HintState{NextLevel: 2, MaxLevel: 3, UsedLevels: []int{1}},
+	}
+}
+
+func TestDecideWithLLMChoosesAmongPermitted(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatJSON(t, map[string]string{
+			"action": AgentVerifyRevision,
+			"reason": "学生还没有提交修正解释，先让他用自己的话重述一次。",
+		})))
+	})
+	defer srv.Close()
+	in := agentFixture()
+	base := DecideNextAction(in)
+	step, err := client.DecideWithLLM(context.Background(), in, base)
+	if err != nil {
+		t.Fatalf("允许集合内的动作不应报错：%v", err)
+	}
+	if step.DecidedBy != AgentDecidedByLLM {
+		t.Errorf("来源应标为 llm，实际 %s", step.DecidedBy)
+	}
+	if step.Action != AgentVerifyRevision {
+		t.Errorf("应按模型选择执行，实际 %s", step.Action)
+	}
+}
+
+func TestDecideWithLLMRejectsDisallowedAction(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatJSON(t, map[string]string{
+			"action": AgentComplete,
+			"reason": "已经差不多了，直接结束。",
+		})))
+	})
+	defer srv.Close()
+	in := agentFixture()
+	if _, err := client.DecideWithLLM(context.Background(), in, DecideNextAction(in)); err == nil {
+		t.Fatal("跳过流程的动作应被拒绝")
 	}
 }

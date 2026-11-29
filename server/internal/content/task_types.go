@@ -239,3 +239,20 @@ func TaskTypeLabel(code string) string {
 	}
 	return TaskTypeOrDefault(TaskGeneric).Label
 }
+
+// forbiddenByTask 列出「不该出现在该任务提示或迁移题里」的其它任务关键概念。
+// 用于防止跨任务模板漂移：训练稳定性任务不该谈混淆矩阵，聚类任务不该谈召回率。
+var forbiddenByTask = map[string][]string{
+	TaskClassification: {"梯度裁剪", "卷积核", "轮廓系数", "数据泄漏"},
+	TaskArchitecture:   {"召回率", "轮廓系数", "梯度裁剪", "数据泄漏"},
+	TaskTraining:       {"混淆矩阵", "召回率", "轮廓系数", "留出验证集", "数据泄漏"},
+	TaskCodeEnv:        {"混淆矩阵", "召回率", "轮廓系数", "MAE"},
+	TaskRegression:     {"混淆矩阵", "召回率", "轮廓系数", "数据泄漏"},
+	TaskClustering:     {"混淆矩阵", "召回率", "精确率", "留出验证集", "MAE"},
+	TaskDataPipeline:   {"混淆矩阵", "召回率", "轮廓系数", "MAE"},
+}
+
+// ForbiddenConcepts 返回与给定任务类型无关的其它任务概念，供生成后检查是否越界。
+func ForbiddenConcepts(taskType string) []string {
+	return forbiddenByTask[taskType]
+}

@@ -1,9 +1,12 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"knowbr/server/internal/content"
 	"knowbr/server/internal/models"
@@ -35,6 +38,46 @@ var agentActionTitles = map[string]string{
 	AgentAdvanceTransfer: "用一道新情境题检验能否迁移",
 	AgentEscalate:        "规则模式的提示已难以推进，建议教师当面辅导",
 	AgentComplete:        "学习闭环已完成",
+}
+
+// 决策来源标记。
+const (
+	AgentDecidedByRule = "rule"
+	AgentDecidedByLLM  = "llm"
+)
+
+// PermittedActions 返回当前状态下允许的动作集合，规则引擎的选择排第一。
+// 模型的自由只在这个集合内部：证据不足、迁移题待作答、流程结束属于硬约束，不开放选择。
+func PermittedActions(in AgentInput, base AgentStep) []string {
+	if in.HasTransfer && !in.TransferAnswered {
+		return []string{AgentAdvanceTransfer}
+	}
+	if base.Action == AgentAskEvidence || base.Action == AgentComplete {
+		return []string{base.Action}
+	}
+	out := []string{base.Action}
+	add := func(action string) {
+		for _, x := range out {
+			if x == action {
+				return
+			}
+		}
+		out = append(out, action)
+	}
+	unresolved := unresolvedClaims(in.Diagnosis)
+	if len(unresolved) > 0 && len(in.Hints) < 3 {
+		add(AgentGiveHint)
+	}
+	if len(in.Hints) > 0 {
+		add(AgentVerifyRevision)
+	}
+	if len(unresolved) == 0 || len(in.Hints) >= 2 {
+		add(AgentAdvanceTransfer)
+	}
+	if in.HintState.NoProgressRounds >= 1 {
+		add(AgentEscalate)
+	}
+	return out
 }
 
 // AgentToolCall 是一次真实执行的工具调用记录。
@@ -87,6 +130,8 @@ type AgentStep struct {
 	Memory           *AgentMemory    `json:"memory,omitempty"`
 	DecidedAt        string          `json:"decidedAt"`
 	PolicyNote       string          `json:"policyNote"`
+	// DecidedBy 标注这一步由谁定：rule 是确定性策略，llm 是模型在允许集合里选的。
+	DecidedBy string `json:"decidedBy"`
 }
 
 // AgentPolicyNote 说明这一步的性质，避免把确定性策略说成自由推理。
@@ -205,6 +250,7 @@ func DecideNextAction(in AgentInput) AgentStep {
 	}
 	step.ActionLabel = agentActionLabels[step.Action]
 	step.Title = agentActionTitles[step.Action]
+	step.DecidedBy = AgentDecidedByRule
 	return step
 }
 
@@ -415,9 +461,9 @@ func BuildAgentMemory(history []models.Session) *AgentMemory {
 			label = a.Name
 		}
 		mem.Repeated = append(mem.Repeated, AgentRepeatedIssue{
-			Code:  code,
-			Label: label,
-			Count: counts[code],
+			Code:   code,
+			Label:  label,
+			Count:  counts[code],
 			Advice: fmt.Sprintf("这一误区在本机历史记录中共出现 %d 次；本轮从最基础的观察方向重新引导，并优先在迁移题中考查同一知识点。", counts[code]),
 		})
 	}
@@ -463,4 +509,146 @@ func sortStrings(list []string) {
 			list[j], list[j-1] = list[j-1], list[j]
 		}
 	}
+}
+
+// agentReasonMaxRunes 限制决策理由长度：理由要能一眼读完。
+const agentReasonMaxRunes = 220
+
+// DecideWithLLM 让大模型在规则引擎允许的动作集合里选一步，并写清理由。
+// 允许集合由 PermittedActions 决定，模型只能在集合内部选择，不能跳过证据与流程约束。
+func (c *LLMClient) DecideWithLLM(ctx context.Context, in AgentInput, base AgentStep) (AgentStep, error) {
+	if !c.Available() {
+		return base, errors.New("未配置大模型 API Key")
+	}
+	candidates := PermittedActions(in, base)
+	if len(candidates) <= 1 {
+		return base, errors.New("当前状态只有一种合规动作，保持规则决策")
+	}
+
+	taskType := in.TaskType
+	if taskType == "" {
+		taskType = in.Diagnosis.TaskType
+	}
+	lines := make([]string, 0, len(candidates))
+	for _, action := range candidates {
+		lines = append(lines, fmt.Sprintf("- %s：%s", action, agentActionLabels[action]))
+	}
+	unresolved := unresolvedClaims(in.Diagnosis)
+	points := make([]string, 0, len(unresolved))
+	for _, c := range unresolved {
+		points = append(points, c.KnowledgePoint)
+	}
+	usedLevels := make([]string, 0, len(in.Hints))
+	for _, h := range in.Hints {
+		usedLevels = append(usedLevels, fmt.Sprintf("%d 级", h.Level))
+	}
+
+	facts := strings.Builder{}
+	facts.WriteString("任务类型：" + content.TaskTypeLabel(taskType) + "\n")
+	facts.WriteString("学习状态：" + in.Status + "\n")
+	facts.WriteString("主要问题：" + in.Diagnosis.MainIssue + "\n")
+	if len(points) > 0 {
+		facts.WriteString("尚未解决的知识点：" + strings.Join(points, "、") + "\n")
+	} else {
+		facts.WriteString("尚未解决的知识点：无\n")
+	}
+	if len(usedLevels) > 0 {
+		facts.WriteString("已经给过的提示：" + strings.Join(usedLevels, "、") + "\n")
+	} else {
+		facts.WriteString("已经给过的提示：无\n")
+	}
+	facts.WriteString(fmt.Sprintf("已提交修正解释：%d 次\n", len(in.Revisions)))
+	facts.WriteString(fmt.Sprintf("连续无进展轮次：%d\n", in.HintState.NoProgressRounds))
+	if in.HasTransfer {
+		facts.WriteString(fmt.Sprintf("迁移题：已生成，作答=%t\n", in.TransferAnswered))
+	} else {
+		facts.WriteString("迁移题：未生成\n")
+	}
+	if repeated := repeatedIssueFor(BuildAgentMemory(in.History), in.Diagnosis.PrimaryArchetype); repeated != nil {
+		facts.WriteString(fmt.Sprintf("历史记录里反复出现的误区：%s（%d 次）\n", repeated.Label, repeated.Count))
+	}
+	facts.WriteString("可选动作（只能从中选一个）：\n" + strings.Join(lines, "\n") + "\n")
+
+	system := "你是教学流程的调度器，只能从给定动作里选一个作为下一步，并说明为什么。" +
+		"约束：不得跳过流程（例如迁移题未作答时不能直接给答案或结束）；证据不足时优先补齐材料；" +
+		"提示已连续多轮没有进展时可以把教师介入列入候选；不得引入未提供的数字；只输出 JSON。" +
+		fmt.Sprintf("理由不超过 %d 字。", agentReasonMaxRunes)
+
+	raw, err := c.Chat(ctx, system, facts.String(), "")
+	if err != nil {
+		return base, err
+	}
+	var parsed struct {
+		Action string `json:"action"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(extractJSONObject(raw)), &parsed); err != nil {
+		return base, fmt.Errorf("决策不是有效 JSON：%w", err)
+	}
+	action := strings.TrimSpace(parsed.Action)
+	allowed := false
+	for _, candidate := range candidates {
+		if candidate == action {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return base, fmt.Errorf("模型选择了不在允许集合里的动作「%s」", action)
+	}
+	reason := strings.TrimSpace(parsed.Reason)
+	if reason == "" {
+		return base, errors.New("模型没有给出决策理由")
+	}
+	if utf8.RuneCountInString(reason) > agentReasonMaxRunes {
+		reason = truncate(reason, agentReasonMaxRunes)
+	}
+	if bad, _ := ungroundedNumber(reason, agentAllowedNumbers(in)); bad != "" {
+		return base, fmt.Errorf("决策理由引入了未提供的数值「%s」", bad)
+	}
+
+	step := base
+	step.Action = action
+	step.ActionLabel = agentActionLabels[action]
+	step.Title = agentActionTitles[action]
+	step.Reason = reason
+	step.DecidedBy = AgentDecidedByLLM
+	if action == AgentGiveHint {
+		level := base.SuggestHintLevel
+		if base.Action != AgentGiveHint || level < 1 || level > 3 {
+			level = in.HintState.NextLevel
+		}
+		if level < 1 {
+			level = 1
+		}
+		if level > 3 {
+			level = 3
+		}
+		step.SuggestHintLevel = level
+		step.CanAct = true
+	} else {
+		step.SuggestHintLevel = 0
+	}
+	return step, nil
+}
+
+// agentAllowedNumbers 汇总决策理由里允许出现的数字：诊断文本、学生回答与记忆里的数字。
+func agentAllowedNumbers(in AgentInput) map[string]bool {
+	latest := ""
+	if len(in.Revisions) > 0 {
+		latest = in.Revisions[len(in.Revisions)-1].Content
+	}
+	allowed := allowedNumbers(in.Diagnosis, DiagnoseInput{Explanation: latest})
+	for _, r := range in.Revisions {
+		for _, m := range numberPatternLLM.FindAllString(r.Content, -1) {
+			allowed[m] = true
+		}
+	}
+	if in.Metrics != nil {
+		for _, v := range []float64{in.Metrics.Total, in.Metrics.Correct, in.Metrics.Accuracy, in.Metrics.MacroF1} {
+			allowed[fmt.Sprintf("%.0f", v)] = true
+			allowed[fmt.Sprintf("%.3f", v)] = true
+		}
+	}
+	return allowed
 }

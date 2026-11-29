@@ -262,24 +262,7 @@ func (s *Server) AddHint(c *gin.Context) {
 		fail(c, 400, "BAD_JSON", "请求格式不正确。", err.Error())
 		return
 	}
-	diag, _ := decodeJSON[services.Diagnosis](sess.DiagnosisJSON)
-	metrics, _ := decodeJSON[services.MatrixMetrics](sess.MetricsJSON)
 	hints, _ := decodeJSON[[]models.Hint](sess.HintsJSON)
-	revisions, _ := decodeJSON[[]models.Revision](sess.RevisionsJSON)
-	state, ok := decodeJSON[models.HintState](sess.HintStateJSON)
-	if !ok {
-		state = models.HintState{NextLevel: 1, MaxLevel: 3}
-	}
-
-	// 提示必须建立在你最新一次回答之上：先分析最新回答中的主张，再决定本轮只处理哪一点。
-	latestAnswer := ""
-	if len(revisions) > 0 {
-		latestAnswer = revisions[len(revisions)-1].Content
-	}
-	latestClaims := []services.Claim{}
-	if strings.TrimSpace(latestAnswer) != "" {
-		latestClaims = services.AnalyzeClaims(services.DiagnoseInput{Explanation: latestAnswer}, diag.TaskType, diag.Contradiction)
-	}
 
 	alreadyExists := false
 	for _, h := range hints {
@@ -287,18 +270,7 @@ func (s *Server) AddHint(c *gin.Context) {
 			alreadyExists = true
 		}
 	}
-	hint, newState, err := services.BuildHint(services.HintRequest{
-		Level:              body.Level,
-		Diagnosis:          diag,
-		Metrics:            metricsPtr(metrics),
-		Existing:           hints,
-		State:              state,
-		RequestedByStudent: body.RequestedByStudent,
-		TaskType:           diag.TaskType,
-		LatestAnswer:       latestAnswer,
-		LatestClaims:       latestClaims,
-		LogTail:            lastNonEmptyLine(sess.ExecutionLog),
-	})
+	hint, newState, err := s.buildHint(c.Request.Context(), sess, body.Level, body.RequestedByStudent)
 	if err != nil {
 		fail(c, 400, "HINT_LEVEL_INVALID", err.Error(), "提示等级只能是 1、2 或 3。")
 		return

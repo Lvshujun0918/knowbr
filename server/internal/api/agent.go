@@ -1,8 +1,9 @@
 package api
 
 import (
+	"context"
 	"fmt"
-	"strings"
+	"log"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -11,8 +12,9 @@ import (
 	"knowbr/server/internal/services"
 )
 
-// agentDecision 汇总当前会话状态，交给策略引擎决定下一步动作。
-func (s *Server) agentDecision(sess *models.Session) services.AgentStep {
+// agentDecision 汇总当前会话状态，交给策略引擎决定下一步动作；
+// 有大模型时，再让它在「规则引擎允许的动作集合」里选一个并写理由。
+func (s *Server) agentDecision(ctx context.Context, sess *models.Session) services.AgentStep {
 	diag, _ := decodeJSON[services.Diagnosis](sess.DiagnosisJSON)
 	metrics, _ := decodeJSON[services.MatrixMetrics](sess.MetricsJSON)
 	hints, _ := decodeJSON[[]models.Hint](sess.HintsJSON)
@@ -23,7 +25,7 @@ func (s *Server) agentDecision(sess *models.Session) services.AgentStep {
 	}
 	transfer, hasTransfer := decodeJSON[services.TransferState](sess.TransferJSON)
 
-	return services.DecideNextAction(services.AgentInput{
+	in := services.AgentInput{
 		Status:            sess.Status,
 		TaskType:          diag.TaskType,
 		Diagnosis:         diag,
@@ -35,8 +37,22 @@ func (s *Server) agentDecision(sess *models.Session) services.AgentStep {
 		TransferAnswered:  hasTransfer && transfer.Answered,
 		TransferCompleted: hasTransfer && transfer.Completed,
 		History:           s.agentHistory(sess.ID),
-	})
+	}
+	step := services.DecideNextAction(in)
+	if s.llm.Available() {
+		llmCtx, cancel := context.WithTimeout(ctx, agentLLMTimeout)
+		defer cancel()
+		if enhanced, err := s.llm.DecideWithLLM(llmCtx, in, step); err == nil {
+			step = enhanced
+		} else {
+			log.Printf("大模型选择下一步失败，沿用规则决策：%v", err)
+		}
+	}
+	return step
 }
+
+// agentLLMTimeout 是让大模型挑动作的等待上限；超时就沿用规则决策。
+const agentLLMTimeout = 15 * time.Second
 
 // agentHistory 返回除当前会话以外的本机历史记录（智能体的长期记忆来源）。
 func (s *Server) agentHistory(excludeID string) []models.Session {
@@ -61,7 +77,7 @@ func (s *Server) GetAgentDecision(c *gin.Context) {
 		notFound(c)
 		return
 	}
-	c.JSON(200, gin.H{"ok": true, "agent": s.agentDecision(sess)})
+	c.JSON(200, gin.H{"ok": true, "agent": s.agentDecision(c.Request.Context(), sess)})
 }
 
 // AgentStepEndpoint 处理 POST /api/sessions/:id/agent/step：
@@ -72,45 +88,19 @@ func (s *Server) AgentStepEndpoint(c *gin.Context) {
 		notFound(c)
 		return
 	}
-	decision := s.agentDecision(sess)
+	decision := s.agentDecision(c.Request.Context(), sess)
 
 	resp := gin.H{"ok": true, "agent": decision, "executed": false, "executedNote": ""}
 	switch decision.Action {
 	case services.AgentGiveHint:
-		diag, _ := decodeJSON[services.Diagnosis](sess.DiagnosisJSON)
-		metrics, _ := decodeJSON[services.MatrixMetrics](sess.MetricsJSON)
 		hints, _ := decodeJSON[[]models.Hint](sess.HintsJSON)
-		revisions, _ := decodeJSON[[]models.Revision](sess.RevisionsJSON)
-		state, ok := decodeJSON[models.HintState](sess.HintStateJSON)
-		if !ok {
-			state = models.HintState{NextLevel: 1, MaxLevel: 3}
-		}
-		latestAnswer := ""
-		if len(revisions) > 0 {
-			latestAnswer = revisions[len(revisions)-1].Content
-		}
-		latestClaims := []services.Claim{}
-		if strings.TrimSpace(latestAnswer) != "" {
-			latestClaims = services.AnalyzeClaims(services.DiagnoseInput{Explanation: latestAnswer}, diag.TaskType, diag.Contradiction)
-		}
 		alreadyExists := false
 		for _, h := range hints {
 			if h.Level == decision.SuggestHintLevel {
 				alreadyExists = true
 			}
 		}
-		hint, newState, err := services.BuildHint(services.HintRequest{
-			Level:              decision.SuggestHintLevel,
-			Diagnosis:          diag,
-			Metrics:            metricsPtr(metrics),
-			Existing:           hints,
-			State:              state,
-			RequestedByStudent: false,
-			TaskType:           diag.TaskType,
-			LatestAnswer:       latestAnswer,
-			LatestClaims:       latestClaims,
-			LogTail:            lastNonEmptyLine(sess.ExecutionLog),
-		})
+		hint, newState, err := s.buildHint(c.Request.Context(), sess, decision.SuggestHintLevel, false)
 		if err != nil {
 			fail(c, 500, "AGENT_HINT_FAILED", "智能体无法生成提示："+err.Error(), "")
 			return

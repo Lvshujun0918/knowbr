@@ -1,9 +1,13 @@
 package services
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"knowbr/server/internal/content"
 	"knowbr/server/internal/models"
@@ -83,10 +87,7 @@ func BuildHint(req HintRequest) (models.Hint, models.HintState, error) {
 	hint.AddressesClaim = claimID
 	hint.Why = hintReason(req, target)
 	state.UsedLevels = appendUniqueInt(state.UsedLevels, req.Level)
-	state.NextLevel = req.Level + 1
-	if state.NextLevel > state.MaxLevel {
-		state.NextLevel = state.MaxLevel
-	}
+	state.NextLevel = min(req.Level+1, state.MaxLevel)
 	return hint, state, nil
 }
 
@@ -236,10 +237,151 @@ func archetypeByCode(code string) (content.Archetype, bool) {
 func ArchetypeByCode(code string) (content.Archetype, bool) { return archetypeByCode(code) }
 
 func appendUniqueInt(list []int, v int) []int {
-	for _, x := range list {
-		if x == v {
-			return list
-		}
+	if slices.Contains(list, v) {
+		return list
 	}
 	return append(list, v)
+}
+
+// 提示正文的来源标记，界面据此标注是模型组织还是模板。
+const (
+	HintSourceLLM  = "llm"
+	HintSourceRule = "rule"
+)
+
+// hintLLMMaxRunes 限制模型重写后的提示长度：提示要短，长了就变成讲义。
+const hintLLMMaxRunes = 320
+
+// EnhanceHint 用大模型重写提示正文，事实、等级与针对的知识点仍由规则引擎确定。
+// 任何一项校验不通过都返回错误，调用方沿用规则模板文本，不会把不合规的输出发给学生。
+func (c *LLMClient) EnhanceHint(ctx context.Context, req HintRequest, base models.Hint) (models.Hint, error) {
+	if !c.Available() {
+		return base, errors.New("未配置大模型 API Key")
+	}
+	taskType := req.TaskType
+	if taskType == "" {
+		taskType = req.Diagnosis.TaskType
+	}
+	archetype, _ := archetypeByCode(req.Diagnosis.PrimaryArchetype)
+
+	facts := strings.Builder{}
+	fmt.Fprintf(&facts, "任务类型：%s\n", content.TaskTypeLabel(taskType))
+	fmt.Fprintf(&facts, "提示等级：%d（1 只给观察方向，2 解释概念联系，3 给与当前任务同类的局部示例）\n", req.Level)
+	if archetype.KnowledgePoint != "" {
+		fmt.Fprintf(&facts, "针对的知识点：%s\n", archetype.KnowledgePoint)
+	}
+	if archetype.Name != "" {
+		fmt.Fprintf(&facts, "命中的典型误区：%s\n", archetype.Name)
+	}
+	fmt.Fprintf(&facts, "规则引擎给出的结论：%s\n", req.Diagnosis.MainIssue)
+	if req.Metrics != nil {
+		fmt.Fprintf(&facts, "程序算出的指标：总样本 %.0f，正确 %.0f，整体准确率 %.3f，宏平均 F1 %.3f\n",
+			req.Metrics.Total, req.Metrics.Correct, req.Metrics.Accuracy, req.Metrics.MacroF1)
+	}
+	if strings.TrimSpace(req.LatestAnswer) != "" {
+		fmt.Fprintf(&facts, "学生最新一次解释：%s\n", truncate(req.LatestAnswer, 400))
+	}
+	if len(req.Existing) > 0 {
+		levels := make([]string, 0, len(req.Existing))
+		for _, h := range req.Existing {
+			levels = append(levels, fmt.Sprintf("%d 级", h.Level))
+		}
+		fmt.Fprintf(&facts, "已经给过的提示：%s\n", strings.Join(levels, "、"))
+	}
+	fmt.Fprintf(&facts, "规则模板当前文本（内容底稿，不要新增结论）：\n%s\n", base.Content)
+
+	system := "你是《人工智能基础》课程的实验助教，负责把一条已经确定好的分层提示改写成更自然的表达。" +
+		"必须遵守：只围绕给定的知识点与任务类型；不得引入未提供的数字；不得提及其它任务类型的概念；" +
+		"不得直接给出最终答案或完整解法；一级提示只给观察方向并以问句收尾；" +
+		fmt.Sprintf("全文不超过 %d 字；只输出 JSON。", hintLLMMaxRunes)
+
+	raw, err := c.Chat(ctx, system, facts.String(), "")
+	if err != nil {
+		return base, err
+	}
+	var parsed struct {
+		Content string `json:"content"`
+		Why     string `json:"why"`
+	}
+	if err := json.Unmarshal([]byte(extractJSONObject(raw)), &parsed); err != nil {
+		return base, fmt.Errorf("提示不是有效 JSON：%w", err)
+	}
+	text := strings.TrimSpace(parsed.Content)
+	if text == "" {
+		return base, errors.New("模型没有给出提示正文")
+	}
+	if utf8.RuneCountInString(text) > hintLLMMaxRunes {
+		return base, fmt.Errorf("提示过长（%d 字），保持简短才像提示", utf8.RuneCountInString(text))
+	}
+	for _, bad := range content.ForbiddenConcepts(taskType) {
+		if strings.Contains(text, bad) {
+			return base, fmt.Errorf("提示越界到其它任务概念「%s」", bad)
+		}
+	}
+	allowed := hintAllowedNumbers(req)
+	if bad, _ := ungroundedNumber(text, allowed); bad != "" {
+		return base, fmt.Errorf("提示引入了未提供的数值「%s」", bad)
+	}
+	if req.Level == 1 && !strings.ContainsAny(text, "？?") {
+		return base, errors.New("一级提示应以问句收尾，只给观察方向")
+	}
+
+	out := base
+	out.Content = text
+	if why := strings.TrimSpace(parsed.Why); why != "" {
+		out.Why = truncate(why, 180)
+	}
+	out.Source = HintSourceLLM
+	return out, nil
+}
+
+// hintAllowedNumbers 汇总提示里允许出现的数字：指标、诊断文本、学生原话与模板本身。
+func hintAllowedNumbers(req HintRequest) map[string]bool {
+	in := DiagnoseInput{Explanation: req.LatestAnswer}
+	allowed := allowedNumbers(req.Diagnosis, in)
+	if req.Metrics != nil {
+		add := func(v float64) {
+			for _, f := range []string{"%g", "%.0f", "%.1f", "%.2f", "%.3f"} {
+				allowed[fmt.Sprintf(f, v)] = true
+			}
+			allowed[fmt.Sprintf("%.0f", v*100)] = true
+			allowed[fmt.Sprintf("%.1f", v*100)] = true
+		}
+		add(req.Metrics.Total)
+		add(req.Metrics.Correct)
+		add(req.Metrics.Accuracy)
+		add(req.Metrics.MacroF1)
+		add(req.Metrics.WeightedF1)
+		for _, c := range req.Metrics.Classes {
+			add(c.Support)
+			add(c.Recall)
+			add(c.Precision)
+			add(c.F1)
+		}
+	}
+	for _, m := range numberPatternLLM.FindAllString(req.LatestAnswer, -1) {
+		allowed[m] = true
+	}
+	for _, h := range req.Existing {
+		for _, m := range numberPatternLLM.FindAllString(h.Content, -1) {
+			allowed[m] = true
+		}
+	}
+	return allowed
+}
+
+// extractJSONObject 容忍模型把 JSON 包在 ```json 代码块里。
+func extractJSONObject(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimPrefix(s, "```json")
+	s = strings.TrimPrefix(s, "```")
+	s = strings.TrimSuffix(s, "```")
+	s = strings.TrimSpace(s)
+	if i := strings.Index(s, "{"); i > 0 {
+		s = s[i:]
+	}
+	if j := strings.LastIndex(s, "}"); j >= 0 && j < len(s)-1 {
+		s = s[:j+1]
+	}
+	return s
 }

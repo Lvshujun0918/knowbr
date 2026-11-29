@@ -36,18 +36,6 @@ var demoCaseExpectations = []caseExpectation{
 	{"case-leakage", content.TaskDataPipeline, "E15", []string{"design", "boundary"}, "DP"},
 }
 
-// forbiddenByTask 是「不该出现在该任务提示/迁移题里」的其它任务关键概念。
-// 用于防止跨任务模板漂移：训练稳定性任务不该谈混淆矩阵，聚类任务不该谈召回率。
-var forbiddenByTask = map[string][]string{
-	content.TaskClassification: {"梯度裁剪", "卷积核", "轮廓系数", "数据泄漏"},
-	content.TaskArchitecture:   {"召回率", "轮廓系数", "梯度裁剪", "数据泄漏"},
-	content.TaskTraining:       {"混淆矩阵", "召回率", "轮廓系数", "留出验证集", "数据泄漏"},
-	content.TaskCodeEnv:        {"混淆矩阵", "召回率", "轮廓系数", "MAE"},
-	content.TaskRegression:     {"混淆矩阵", "召回率", "轮廓系数", "数据泄漏"},
-	content.TaskClustering:     {"混淆矩阵", "召回率", "精确率", "留出验证集", "MAE"},
-	content.TaskDataPipeline:   {"混淆矩阵", "召回率", "轮廓系数", "MAE"},
-}
-
 // evalRow 是报告中的一行。
 type evalRow struct {
 	Case       string
@@ -86,7 +74,7 @@ func TestDemoCaseEvaluationMatrix(t *testing.T) {
 			}
 
 			// 三级提示：内容非空、说明选择理由、且不得越界到其它任务类型的概念。
-			forbidden := forbiddenByTask[want.TaskType]
+			forbidden := content.ForbiddenConcepts(want.TaskType)
 			levels := []int{}
 			for level := 1; level <= 3; level++ {
 				rec, hint := do(t, h, http.MethodPost, "/api/sessions/"+id+"/hints", map[string]any{"level": level})
