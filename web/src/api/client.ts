@@ -1,5 +1,6 @@
 import type {
   AgentDecisionResponse,
+  AskResponse,
   AgentStepResponse,
   ApiErrorBody,
   DeleteResponse,
@@ -101,6 +102,12 @@ export const api = {
     request<HintResponse>(`/api/sessions/${encodeURIComponent(id)}/hints`, {
       method: 'POST',
       body: JSON.stringify({ level, requestedByStudent: true }),
+    }),
+
+  askAgent: (id: string, question: string) =>
+    request<AskResponse>(`/api/sessions/${encodeURIComponent(id)}/ask`, {
+      method: 'POST',
+      body: JSON.stringify({ question }),
     }),
 
   addRevision: (id: string, content: string) =>

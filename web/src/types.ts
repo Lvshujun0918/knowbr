@@ -289,6 +289,13 @@ export interface Hint {
   source?: string
 }
 
+/** 学生向智能体提的一个问题与回答。 */
+export interface AskTurn {
+  question: string
+  answer: string
+  createdAt: string
+}
+
 export interface Revision {
   content: string
   createdAt: string
@@ -462,6 +469,7 @@ export interface Session {
   hints: Hint[]
   hintState: HintState
   revisions: Revision[]
+  asks?: AskTurn[]
   transfer?: TransferState | null
   summary?: Summary | null
   teacherSummary: string
@@ -663,6 +671,12 @@ export interface AgentStepResponse {
   hints: Hint[]
   hintState: HintState
   session: Session
+}
+
+export interface AskResponse {
+  ok: boolean
+  ask: AskTurn
+  asks: AskTurn[]
 }
 
 export interface RevisionResponse {

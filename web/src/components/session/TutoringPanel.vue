@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../../api/client'
-import type { AgentStep, AgentToolCall, Hint, HintState, Revision, Session, TransferState } from '../../types'
+import type { AgentStep, AgentToolCall, AskTurn, Hint, HintState, Revision, Session, TransferState } from '../../types'
 import { errorMessage, formatDateTime, hintLevelLabel, progressLabel, progressTagKind } from '../../lib/utils'
 import AlertBox from '../AlertBox.vue'
 import UiDisclosure from '../ui/UiDisclosure.vue'
@@ -67,6 +67,25 @@ async function submitRevision(): Promise<void> {
   }
 }
 
+async function askAgent(): Promise<void> {
+  askError.value = ''
+  const question = askText.value.trim()
+  if (!question) {
+    askError.value = '请先写下你的问题。'
+    return
+  }
+  askPending.value = true
+  try {
+    const res = await api.askAgent(props.session.id, question)
+    asks.value = res.asks
+    askText.value = ''
+  } catch (err) {
+    askError.value = errorMessage(err)
+  } finally {
+    askPending.value = false
+  }
+}
+
 async function enterTransfer(): Promise<void> {
   panelError.value = ''
   transferPending.value = true
@@ -85,6 +104,10 @@ const busy = computed(() => hintPending.value !== 0 || revisionPending.value || 
 /* ---------------- 智能体决策 ---------------- */
 
 const agent = ref<AgentStep | null>(null)
+const asks = ref<AskTurn[]>(props.session.asks ?? [])
+const askText = ref('')
+const askPending = ref(false)
+const askError = ref('')
 const agentPending = ref(false)
 const agentStreaming = ref(false)
 const liveTools = ref<AgentToolCall[]>([])
@@ -384,6 +407,38 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
           </template>
           <p v-else-if="agentError" class="form-error" role="alert">{{ agentError }}</p>
           <p v-else class="side-note">正在读取智能体的下一步计划…</p>
+        </div>
+
+        <div class="card">
+          <h2 class="card__title">向智能体提问</h2>
+          <p class="side-note">只回答本次实验范围内的问题；需要引用数值时，只会用你提交的材料和程序算出的结果。</p>
+          <div v-if="asks.length > 0" class="chat">
+            <div v-for="(turn, i) in asks" :key="'ask' + i" class="chat__item">
+              <div class="chat__meta">
+                <span class="tag tag--student">我的问题</span>
+                <time class="chat__time">{{ formatDateTime(turn.createdAt) }}</time>
+              </div>
+              <div class="chat__bubble chat__bubble--student"><p>{{ turn.question }}</p></div>
+              <div class="chat__meta"><span class="tag tag--agent">智能体回答</span></div>
+              <div class="chat__bubble chat__bubble--hint"><p>{{ turn.answer }}</p></div>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field__label" for="ask-input">问题</label>
+            <textarea
+              id="ask-input"
+              v-model="askText"
+              class="textarea"
+              rows="2"
+              placeholder="例如：为什么整体准确率 90% 还要看逐类召回率？"
+            ></textarea>
+          </div>
+          <p v-if="askError" class="form-error" role="alert">{{ askError }}</p>
+          <div class="form-actions">
+            <button type="button" class="btn btn--secondary" :disabled="askPending" @click="askAgent">
+              {{ askPending ? '正在回答…' : '问智能体' }}
+            </button>
+          </div>
         </div>
 
         <div class="card">
