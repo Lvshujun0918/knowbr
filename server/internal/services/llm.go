@@ -14,6 +14,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"knowbr/server/internal/content"
+	"knowbr/server/internal/models"
 )
 
 // LLMConfig 是大模型接入配置。未配置 API Key 时应用自动使用规则模式。
@@ -429,4 +433,153 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+// askMaxRunes 限制回答长度：助教回答要短，太长就变成讲义。
+const askMaxRunes = 600
+
+// ErrOutOfScope 表示问题超出当前实验任务范围，应直接告知学生，而不是硬答。
+var ErrOutOfScope = errors.New("这个问题超出本次实验的任务范围，请先回到当前实验的知识点")
+
+// AskRequest 描述一次「学生向智能体提问」的上下文。
+type AskRequest struct {
+	Question    string
+	TaskType    string
+	Diagnosis   Diagnosis
+	Metrics     *MatrixMetrics
+	Hints       []models.Hint
+	Revisions   []models.Revision
+	Title       string
+	Goal        string
+	Dataset     string
+	ModelName   string
+	Log         string
+	Explanation string
+	StudentQ    string
+}
+
+// AnswerQuestion 让大模型在本次实验的上下文里回答学生提问。
+// 约束：只谈本任务类型；不得编造数字；材料不足时说明缺什么，而不是给结论。
+func (c *LLMClient) AnswerQuestion(ctx context.Context, req AskRequest) (string, error) {
+	if !c.Available() {
+		return "", errors.New("未配置大模型 API Key")
+	}
+	taskType := req.TaskType
+	if taskType == "" {
+		taskType = req.Diagnosis.TaskType
+	}
+	question := strings.TrimSpace(req.Question)
+	if question == "" {
+		return "", errors.New("请先写下你的问题")
+	}
+	for _, bad := range content.ForbiddenConcepts(taskType) {
+		if strings.Contains(question, bad) {
+			return "", fmt.Errorf("%w：「%s」不属于当前任务", ErrOutOfScope, bad)
+		}
+	}
+
+	facts := strings.Builder{}
+	fmt.Fprintf(&facts, "任务类型：%s\n", content.TaskTypeLabel(taskType))
+	if req.Title != "" {
+		fmt.Fprintf(&facts, "实验名称：%s\n", req.Title)
+	}
+	if req.Goal != "" {
+		fmt.Fprintf(&facts, "实验目标：%s\n", req.Goal)
+	}
+	if req.Dataset != "" {
+		fmt.Fprintf(&facts, "数据情况：%s\n", req.Dataset)
+	}
+	if req.ModelName != "" {
+		fmt.Fprintf(&facts, "模型：%s\n", req.ModelName)
+	}
+	if req.Explanation != "" {
+		fmt.Fprintf(&facts, "学生的初始解释：%s\n", req.Explanation)
+	}
+	if req.StudentQ != "" {
+		fmt.Fprintf(&facts, "学生当时最困惑的问题：%s\n", req.StudentQ)
+	}
+	fmt.Fprintf(&facts, "诊断结论：%s\n", req.Diagnosis.MainIssue)
+	if len(req.Diagnosis.Evidence) > 0 {
+		fmt.Fprintf(&facts, "诊断引用的证据：%s\n", strings.Join(req.Diagnosis.Evidence, "；"))
+	}
+	if req.Metrics != nil {
+		fmt.Fprintf(&facts, "程序算出的指标：总样本 %.0f，正确 %.0f，准确率 %.3f，宏平均 F1 %.3f\n",
+			req.Metrics.Total, req.Metrics.Correct, req.Metrics.Accuracy, req.Metrics.MacroF1)
+	}
+	if len(req.Hints) > 0 {
+		levels := make([]string, 0, len(req.Hints))
+		for _, h := range req.Hints {
+			levels = append(levels, fmt.Sprintf("%d 级", h.Level))
+		}
+		fmt.Fprintf(&facts, "已经给过的提示：%s\n", strings.Join(levels, "、"))
+	}
+	if len(req.Revisions) > 0 {
+		fmt.Fprintf(&facts, "学生最近一次修正解释：%s\n", truncate(req.Revisions[len(req.Revisions)-1].Content, 400))
+	}
+	fmt.Fprintf(&facts, "学生现在的问题：%s\n", question)
+
+	system := "你是《人工智能基础》课程的实验助教，只回答与当前实验任务相关的问题。" +
+		"回答要具体、短，优先引用学生自己提交的数据；不得编造未提供的数字；" +
+		"材料不足以回答时，直接说明还缺什么，不要给猜测性结论；" +
+		"不要替学生写代码，也不要给出迁移题的参考答案；" +
+		fmt.Sprintf("全文不超过 %d 字。", askMaxRunes)
+
+	raw, err := c.Chat(ctx, system, facts.String(), "")
+	if err != nil {
+		return "", err
+	}
+	answer := strings.TrimSpace(raw)
+	if answer == "" {
+		return "", errors.New("模型没有给出回答")
+	}
+	if utf8.RuneCountInString(answer) > askMaxRunes+80 {
+		answer = truncate(answer, askMaxRunes)
+	}
+	if bad, _ := ungroundedNumber(answer, askAllowedNumbers(req)); bad != "" {
+		return "", fmt.Errorf("回答引入了未提供的数值「%s」，已拦下", bad)
+	}
+	return answer, nil
+}
+
+// askAllowedNumbers 汇总回答里允许出现的数字：学生材料、诊断证据与程序指标。
+func askAllowedNumbers(req AskRequest) map[string]bool {
+	latest := ""
+	if len(req.Revisions) > 0 {
+		latest = req.Revisions[len(req.Revisions)-1].Content
+	}
+	allowed := allowedNumbers(req.Diagnosis, DiagnoseInput{
+		ExperimentTitle:    req.Title,
+		ExperimentGoal:     req.Goal,
+		DatasetDescription: req.Dataset,
+		ModelName:          req.ModelName,
+		ExecutionLog:       req.Log,
+		Explanation:        req.Explanation,
+		Question:           req.StudentQ + " " + req.Question + " " + latest,
+	})
+	if req.Metrics != nil {
+		add := func(v float64) {
+			for _, f := range []string{"%.0f", "%.1f", "%.2f", "%.3f"} {
+				allowed[fmt.Sprintf(f, v)] = true
+			}
+			allowed[fmt.Sprintf("%.0f", v*100)] = true
+			allowed[fmt.Sprintf("%.1f", v*100)] = true
+		}
+		add(req.Metrics.Total)
+		add(req.Metrics.Correct)
+		add(req.Metrics.Accuracy)
+		add(req.Metrics.MacroF1)
+		add(req.Metrics.WeightedF1)
+		for _, cl := range req.Metrics.Classes {
+			add(cl.Support)
+			add(cl.Recall)
+			add(cl.Precision)
+			add(cl.F1)
+		}
+	}
+	for _, h := range req.Hints {
+		for _, m := range numberPatternLLM.FindAllString(h.Content, -1) {
+			allowed[m] = true
+		}
+	}
+	return allowed
 }

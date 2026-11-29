@@ -158,3 +158,64 @@ func TestLLMModeFallsBackWhenModelInventsNumbers(t *testing.T) {
 		t.Errorf("模式说明应告知调用未成功并已回退：%s", notice)
 	}
 }
+
+// 学生提问：回答落库，跨任务问题被拒。
+func TestAskPersistsTurnAndBlocksOutOfScope(t *testing.T) {
+	answer := "准确率 90% 被多数类拉高；B、C 两类的召回率是 0，说明这两类没有被识别出来。"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{{"message": map[string]string{"role": "assistant", "content": answer}}},
+		})
+		_, _ = w.Write(reply)
+	}))
+	defer srv.Close()
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "ask.db"))
+	if err != nil {
+		t.Fatalf("打开数据库失败：%v", err)
+	}
+	llm := services.NewLLMClient(services.LLMConfig{Enabled: true, BaseURL: srv.URL, APIKey: "k", Model: "mock", Timeout: 5 * time.Second})
+	h := api.NewServer(st, api.Config{Version: "test"}, llm).Handler()
+
+	_, created := do(t, h, http.MethodPost, "/api/sessions", demoSubmission(t, "case-imbalance"))
+	id := digStr(t, created, "session", "id")
+
+	rec, resp := do(t, h, http.MethodPost, "/api/sessions/"+id+"/ask", map[string]any{
+		"question": "为什么整体准确率 90% 还要看逐类召回率？",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("提问失败：%d %s", rec.Code, rec.Body.String())
+	}
+	if got := digStr(t, resp, "ask", "answer"); got != answer {
+		t.Errorf("回答应原样返回，实际 %q", got)
+	}
+
+	_, reloaded := do(t, h, http.MethodGet, "/api/sessions/"+id, nil)
+	if asks := digList(t, reloaded, "session", "asks"); len(asks) != 1 {
+		t.Errorf("提问应被持久化，实际 %d 条", len(asks))
+	}
+
+	rec, blocked := do(t, h, http.MethodPost, "/api/sessions/"+id+"/ask", map[string]any{
+		"question": "要不要加梯度裁剪？",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("跨任务提问应被拒绝，实际 %d", rec.Code)
+	}
+	if code := digStr(t, blocked, "error", "code"); code != "ASK_FAILED" {
+		t.Errorf("错误码应为 ASK_FAILED，实际 %s", code)
+	}
+}
+
+// 规则模式下提问给出明确提示，而不是静默失败。
+func TestAskRequiresLLM(t *testing.T) {
+	h := newTestHandler(t, filepath.Join(t.TempDir(), "ask-rule.db"))
+	_, created := do(t, h, http.MethodPost, "/api/sessions", demoSubmission(t, "case-imbalance"))
+	id := digStr(t, created, "session", "id")
+	rec, body := do(t, h, http.MethodPost, "/api/sessions/"+id+"/ask", map[string]any{"question": "为什么？"})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("规则模式提问应返回 400，实际 %d", rec.Code)
+	}
+	if code := digStr(t, body, "error", "code"); code != "LLM_NOT_CONFIGURED" {
+		t.Errorf("错误码应为 LLM_NOT_CONFIGURED，实际 %s", code)
+	}
+}

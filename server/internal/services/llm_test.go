@@ -499,3 +499,53 @@ func TestReActRejectsDisallowedFinalAction(t *testing.T) {
 		t.Fatal("越过允许集合的动作应被拒绝")
 	}
 }
+
+func askFixture() AskRequest {
+	return AskRequest{
+		Question: "为什么整体准确率 90% 还要看逐类召回率？",
+		TaskType: content.TaskClassification,
+		Diagnosis: Diagnosis{
+			TaskType:  content.TaskClassification,
+			MainIssue: "只用整体准确率评价模型，忽略类别 B、C 的召回率为 0。",
+			Evidence:  []string{"总样本 1000，正确 900，准确率 90%"},
+		},
+		Metrics: &MatrixMetrics{Total: 1000, Correct: 900, Accuracy: 0.9, MacroF1: 0.316},
+		Title:   "分类模型评价实验",
+	}
+}
+
+func TestAnswerQuestionAcceptsGroundedAnswer(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatBody("准确率 90% 被多数类拉高；B、C 两类的召回率是 0，说明这两类一个都没认出来。")))
+	})
+	defer srv.Close()
+	got, err := client.AnswerQuestion(context.Background(), askFixture())
+	if err != nil {
+		t.Fatalf("合规回答不应报错：%v", err)
+	}
+	if !strings.Contains(got, "召回率") {
+		t.Errorf("回答内容不对：%q", got)
+	}
+}
+
+func TestAnswerQuestionRejectsFabricatedNumber(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatBody("你的宏平均 F1 是 0.42，所以模型不行。")))
+	})
+	defer srv.Close()
+	if _, err := client.AnswerQuestion(context.Background(), askFixture()); err == nil {
+		t.Fatal("编造 0.42 应被拒绝")
+	}
+}
+
+func TestAnswerQuestionRejectsOutOfScopeQuestion(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatBody("先做梯度裁剪。")))
+	})
+	defer srv.Close()
+	req := askFixture()
+	req.Question = "要不要加梯度裁剪？"
+	if _, err := client.AnswerQuestion(context.Background(), req); err == nil {
+		t.Fatal("跨任务提问应被拒绝")
+	}
+}

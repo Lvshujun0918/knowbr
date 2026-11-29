@@ -49,6 +49,13 @@ type Hint struct {
 	Source string `json:"source,omitempty"`
 }
 
+// AskTurn 是学生向智能体提的一个问题与回答。
+type AskTurn struct {
+	Question  string `json:"question"`
+	Answer    string `json:"answer"`
+	CreatedAt string `json:"createdAt"`
+}
+
 // Revision 是学生提交的一次修正解释及其反馈。
 type Revision struct {
 	Content           string   `json:"content"`
@@ -118,6 +125,7 @@ type Session struct {
 	MetricsJSON   string `gorm:"type:text" json:"-"`
 	HintsJSON     string `gorm:"type:text" json:"-"`
 	RevisionsJSON string `gorm:"type:text" json:"-"`
+	AsksJSON      string `gorm:"type:text" json:"-"`
 	TransferJSON  string `gorm:"type:text" json:"-"`
 	SummaryJSON   string `gorm:"type:text" json:"-"`
 	HintStateJSON string `gorm:"type:text" json:"-"`
@@ -169,6 +177,7 @@ type SessionDTO struct {
 	Hints             []Hint             `json:"hints"`
 	HintState         HintState          `json:"hintState"`
 	Revisions         []Revision         `json:"revisions"`
+	Asks              []AskTurn          `json:"asks"`
 	Transfer          json.RawMessage    `json:"transfer,omitempty"`
 	Summary           json.RawMessage    `json:"summary,omitempty"`
 	TeacherSummary    string             `json:"teacherSummary"`

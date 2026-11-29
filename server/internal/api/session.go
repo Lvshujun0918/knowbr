@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -347,6 +349,73 @@ func (s *Server) AddRevision(c *gin.Context) {
 }
 
 // TransferQuestion 处理 POST /api/sessions/:id/transfer/question（功能 F）。
+// AddAsk 处理 POST /api/sessions/:id/ask：学生向智能体提问，回答只谈当前实验。
+func (s *Server) AddAsk(c *gin.Context) {
+	sess, err := s.store.Get(c.Param("id"))
+	if err != nil {
+		notFound(c)
+		return
+	}
+	var body struct {
+		Question string `json:"question"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		fail(c, 400, "BAD_JSON", "请求格式不正确。", err.Error())
+		return
+	}
+	question := strings.TrimSpace(body.Question)
+	if question == "" {
+		fail(c, 400, "ASK_EMPTY", "请先写下你的问题。", "")
+		return
+	}
+	if utf8.RuneCountInString(question) > 500 {
+		fail(c, 400, "ASK_TOO_LONG", "问题请控制在 500 字以内。", "")
+		return
+	}
+	if !s.llm.Available() {
+		fail(c, 400, "LLM_NOT_CONFIGURED", "当前是规则模式，提问需要配置大模型 API Key。", "")
+		return
+	}
+
+	diag, _ := decodeJSON[services.Diagnosis](sess.DiagnosisJSON)
+	metrics, _ := decodeJSON[services.MatrixMetrics](sess.MetricsJSON)
+	hints, _ := decodeJSON[[]models.Hint](sess.HintsJSON)
+	revisions, _ := decodeJSON[[]models.Revision](sess.RevisionsJSON)
+	asks, _ := decodeJSON[[]models.AskTurn](sess.AsksJSON)
+
+	askCtx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+	answer, err := s.llm.AnswerQuestion(askCtx, services.AskRequest{
+		Question:    question,
+		TaskType:    diag.TaskType,
+		Diagnosis:   diag,
+		Metrics:     metricsPtr(metrics),
+		Hints:       hints,
+		Revisions:   revisions,
+		Title:       sess.ExperimentTitle,
+		Goal:        sess.ExperimentGoal,
+		Dataset:     sess.DatasetDescription,
+		ModelName:   sess.ModelName,
+		Log:         sess.ExecutionLog,
+		Explanation: sess.StudentInitialExplanation,
+		StudentQ:    sess.StudentQuestion,
+	})
+	if err != nil {
+		fail(c, 400, "ASK_FAILED", err.Error(), "")
+		return
+	}
+
+	turn := models.AskTurn{Question: question, Answer: answer, CreatedAt: time.Now().UTC().Format(time.RFC3339)}
+	asks = append(asks, turn)
+	sess.AsksJSON = encodeJSON(asks)
+	sess.UpdatedAt = time.Now().UTC()
+	if err := s.store.Save(sess); err != nil {
+		fail(c, 500, "INTERNAL", "保存提问失败："+err.Error(), "")
+		return
+	}
+	c.JSON(200, gin.H{"ok": true, "ask": turn, "asks": asks})
+}
+
 func (s *Server) TransferQuestion(c *gin.Context) {
 	sess, err := s.store.Get(c.Param("id"))
 	if err != nil {

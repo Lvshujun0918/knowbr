@@ -36,6 +36,10 @@ func (s *Server) sessionDTO(sess *models.Session) models.SessionDTO {
 	}
 	hints, _ := decodeJSON[[]models.Hint](sess.HintsJSON)
 	revisions, _ := decodeJSON[[]models.Revision](sess.RevisionsJSON)
+	asks, _ := decodeJSON[[]models.AskTurn](sess.AsksJSON)
+	if asks == nil {
+		asks = []models.AskTurn{}
+	}
 	if hints == nil {
 		hints = []models.Hint{}
 	}
@@ -73,6 +77,7 @@ func (s *Server) sessionDTO(sess *models.Session) models.SessionDTO {
 		Hints:          hints,
 		HintState:      hintState,
 		Revisions:      revisions,
+		Asks:           asks,
 		Transfer:       rawOrNil(sess.TransferJSON),
 		Summary:        rawOrNil(sess.SummaryJSON),
 		TeacherSummary: sess.TeacherSummary,
