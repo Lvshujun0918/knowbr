@@ -35,10 +35,25 @@ func (t *reactTool) InvokableRun(context.Context, string, ...tool.Option) (strin
 	return t.run(), nil
 }
 
+// AgentEvent 是 ReAct 执行过程中的一条进度事件，供 SSE 推给前端。
+type AgentEvent struct {
+	Type       string `json:"type"`
+	Name       string `json:"name,omitempty"`
+	Result     string `json:"result,omitempty"`
+	DurationMs int64  `json:"durationMs,omitempty"`
+	Message    string `json:"message,omitempty"`
+}
+
 // DecideWithReAct 用 eino 的 ReAct 代理做一次工具调用式决策：
 // 模型先调只读工具核对事实，再从规则引擎允许的动作集合里选一个并写理由。
 // 最终动作仍要在 PermittedActions 之内，数字仍要能在材料或程序结果里找到。
 func (c *LLMClient) DecideWithReAct(ctx context.Context, in AgentInput, base AgentStep) (AgentStep, error) {
+	return c.DecideWithReActWithProgress(ctx, in, base, nil)
+}
+
+// DecideWithReActWithProgress 与 DecideWithReAct 相同，额外把工具调用过程回调出去，
+// 让接口层能边执行边推送；onEvent 为 nil 时行为与 DecideWithReAct 一致。
+func (c *LLMClient) DecideWithReActWithProgress(ctx context.Context, in AgentInput, base AgentStep, onEvent func(AgentEvent)) (AgentStep, error) {
 	if !c.Available() {
 		return base, errors.New("未配置大模型 API Key")
 	}
@@ -48,7 +63,7 @@ func (c *LLMClient) DecideWithReAct(ctx context.Context, in AgentInput, base Age
 	}
 
 	started := time.Now()
-	tools, trace := reactTools(in, candidates)
+	tools, trace := reactTools(in, candidates, onEvent)
 	cm, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{
 		BaseURL:   c.cfg.BaseURL,
 		APIKey:    c.cfg.APIKey,
@@ -68,6 +83,9 @@ func (c *LLMClient) DecideWithReAct(ctx context.Context, in AgentInput, base Age
 		return base, fmt.Errorf("构建 ReAct 代理失败：%w", err)
 	}
 
+	if onEvent != nil {
+		onEvent(AgentEvent{Type: "thinking", Message: "模型正在安排要核对的信息"})
+	}
 	out, err := ag.Generate(ctx, []*schema.Message{
 		schema.SystemMessage(reactSystemPrompt()),
 		schema.UserMessage(reactUserPrompt(in, base, candidates)),
@@ -94,7 +112,8 @@ func maxTokensPtr(n int) *int {
 }
 
 // reactTools 构造只读工具，并把每次调用记录成可展示的工具轨迹。
-func reactTools(in AgentInput, candidates []string) ([]tool.BaseTool, *[]AgentToolCall) {
+// onEvent 非空时，工具的开始与结束也会实时回调出去。
+func reactTools(in AgentInput, candidates []string, onEvent func(AgentEvent)) ([]tool.BaseTool, *[]AgentToolCall) {
 	trace := &[]AgentToolCall{}
 	record := func(name, purpose, result string, took time.Duration) string {
 		*trace = append(*trace, AgentToolCall{Name: name, Purpose: purpose, Result: result, DurationMs: took.Milliseconds()})
@@ -107,9 +126,17 @@ func reactTools(in AgentInput, candidates []string) ([]tool.BaseTool, *[]AgentTo
 		info.Name = name
 		info.Desc = desc
 		return &reactTool{info: info, run: func() string {
+			if onEvent != nil {
+				onEvent(AgentEvent{Type: "tool_start", Name: name, Message: desc})
+			}
 			t0 := time.Now()
 			out := run()
-			return record(name, desc, out, time.Since(t0))
+			took := time.Since(t0)
+			record(name, desc, out, took)
+			if onEvent != nil {
+				onEvent(AgentEvent{Type: "tool_end", Name: name, Result: out, DurationMs: took.Milliseconds()})
+			}
+			return out
 		}}
 	}
 

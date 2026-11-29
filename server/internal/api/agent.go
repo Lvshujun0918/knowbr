@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -14,7 +16,8 @@ import (
 
 // agentDecision 汇总当前会话状态，交给策略引擎决定下一步动作；
 // 有大模型时，再让它在「规则引擎允许的动作集合」里选一个并写理由。
-func (s *Server) agentDecision(ctx context.Context, sess *models.Session) services.AgentStep {
+// agentInput 把会话里的状态整理成策略引擎与模型都能用的输入。
+func (s *Server) agentInput(sess *models.Session) services.AgentInput {
 	diag, _ := decodeJSON[services.Diagnosis](sess.DiagnosisJSON)
 	metrics, _ := decodeJSON[services.MatrixMetrics](sess.MetricsJSON)
 	hints, _ := decodeJSON[[]models.Hint](sess.HintsJSON)
@@ -38,6 +41,11 @@ func (s *Server) agentDecision(ctx context.Context, sess *models.Session) servic
 		TransferCompleted: hasTransfer && transfer.Completed,
 		History:           s.agentHistory(sess.ID),
 	}
+	return in
+}
+
+func (s *Server) agentDecision(ctx context.Context, sess *models.Session) services.AgentStep {
+	in := s.agentInput(sess)
 	step := services.DecideNextAction(in)
 	if !s.llm.Available() {
 		return step
@@ -167,4 +175,60 @@ func (s *Server) AgentStepEndpoint(c *gin.Context) {
 
 	resp["session"] = s.sessionDTO(sess)
 	c.JSON(200, resp)
+}
+
+// AgentStream 处理 GET /api/sessions/:id/agent/stream。
+// 用 SSE 把「开始核对 → 工具调用 → 决策」逐步推给前端，界面不必等一次完整请求再刷新。
+func (s *Server) AgentStream(c *gin.Context) {
+	sess, err := s.store.Get(c.Param("id"))
+	if err != nil {
+		notFound(c)
+		return
+	}
+	w := c.Writer
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	flusher, _ := w.(http.Flusher)
+	send := func(event string, payload any) {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return
+		}
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, raw)
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+
+	in := s.agentInput(sess)
+	base := services.DecideNextAction(in)
+	step := base
+	send("started", gin.H{"decidedBy": base.DecidedBy, "engine": base.Engine})
+
+	if s.llm.Available() {
+		send("status", gin.H{"message": "正在核对材料、指标与历史记录"})
+		reactCtx, reactCancel := context.WithTimeout(c.Request.Context(), agentReActTimeout)
+		enhanced, err := s.llm.DecideWithReActWithProgress(reactCtx, in, base, func(ev services.AgentEvent) {
+			send(ev.Type, ev)
+		})
+		reactCancel()
+		if err == nil {
+			step = enhanced
+		} else {
+			log.Printf("ReAct 决策失败，退回单轮决策：%v", err)
+			send("status", gin.H{"message": "工具核对没有走通，改用单轮决策"})
+			llmCtx, cancel := context.WithTimeout(c.Request.Context(), agentLLMTimeout)
+			if enhanced, err := s.llm.DecideWithLLM(llmCtx, in, base); err == nil {
+				step = enhanced
+			}
+			cancel()
+		}
+	}
+
+	send("decision", step)
+	send("done", gin.H{"engine": step.Engine, "durationMs": step.DurationMs})
 }

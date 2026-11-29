@@ -71,6 +71,7 @@ func (s *Server) Router() *gin.Engine {
 		apiGroup.DELETE("/sessions/:id", s.DeleteSession)
 		apiGroup.POST("/sessions/:id/hints", s.AddHint)
 		apiGroup.GET("/sessions/:id/agent", s.GetAgentDecision)
+		apiGroup.GET("/sessions/:id/agent/stream", s.AgentStream)
 		apiGroup.POST("/sessions/:id/agent/step", s.AgentStepEndpoint)
 		apiGroup.POST("/sessions/:id/revisions", s.AddRevision)
 		apiGroup.POST("/sessions/:id/transfer/question", s.TransferQuestion)
