@@ -39,20 +39,32 @@ func (s *Server) agentDecision(ctx context.Context, sess *models.Session) servic
 		History:           s.agentHistory(sess.ID),
 	}
 	step := services.DecideNextAction(in)
-	if s.llm.Available() {
-		llmCtx, cancel := context.WithTimeout(ctx, agentLLMTimeout)
-		defer cancel()
-		if enhanced, err := s.llm.DecideWithLLM(llmCtx, in, step); err == nil {
-			step = enhanced
-		} else {
-			log.Printf("大模型选择下一步失败，沿用规则决策：%v", err)
-		}
+	if !s.llm.Available() {
+		return step
+	}
+
+	// 先走 ReAct：模型自己调只读工具核对事实再决定；失败退回单轮决策，再失败用规则决策。
+	reactCtx, reactCancel := context.WithTimeout(ctx, agentReActTimeout)
+	reactStep, err := s.llm.DecideWithReAct(reactCtx, in, step)
+	reactCancel()
+	if err == nil {
+		return reactStep
+	}
+	log.Printf("ReAct 决策失败，退回单轮决策：%v", err)
+
+	llmCtx, cancel := context.WithTimeout(ctx, agentLLMTimeout)
+	defer cancel()
+	if enhanced, err := s.llm.DecideWithLLM(llmCtx, in, step); err == nil {
+		return enhanced
 	}
 	return step
 }
 
-// agentLLMTimeout 是让大模型挑动作的等待上限；超时就沿用规则决策。
-const agentLLMTimeout = 15 * time.Second
+// agentReActTimeout 覆盖「模型调用工具再收尾」的两三轮请求；单轮决策上限更短。
+const (
+	agentReActTimeout = 30 * time.Second
+	agentLLMTimeout   = 15 * time.Second
+)
 
 // agentHistory 返回除当前会话以外的本机历史记录（智能体的长期记忆来源）。
 func (s *Server) agentHistory(excludeID string) []models.Session {

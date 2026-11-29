@@ -132,6 +132,8 @@ type AgentStep struct {
 	PolicyNote       string          `json:"policyNote"`
 	// DecidedBy 标注这一步由谁定：rule 是确定性策略，llm 是模型在允许集合里选的。
 	DecidedBy string `json:"decidedBy"`
+	// ModelTools 是 ReAct 代理在本次决策里真实调用过的只读工具，供界面展示。
+	ModelTools []AgentToolCall `json:"modelTools,omitempty"`
 }
 
 // AgentPolicyNote 说明这一步的性质，避免把确定性策略说成自由推理。

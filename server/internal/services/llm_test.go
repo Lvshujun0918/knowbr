@@ -443,3 +443,56 @@ func TestDecideWithLLMRejectsDisallowedAction(t *testing.T) {
 		t.Fatal("跳过流程的动作应被拒绝")
 	}
 }
+
+// reactMock 模拟 OpenAI 工具调用：第一次返回 tool_calls，第二次返回最终 JSON。
+func reactMock(t *testing.T, finalAction string, calls *int32) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if atomic.AddInt32(calls, 1) == 1 {
+			_, _ = io.WriteString(w, `{"id":"c1","object":"chat.completion","model":"mock","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"permitted_actions","arguments":"{}"}}]}}]}`)
+			return
+		}
+		payload := map[string]any{
+			"action": finalAction,
+			"reason": "已核对材料与提示进度，按当前状态推进。",
+		}
+		raw, _ := json.Marshal(payload)
+		_, _ = fmt.Fprintf(w, `{"id":"c2","object":"chat.completion","model":"mock","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":%q}}]}`, string(raw))
+	}))
+}
+
+func TestReActDecisionCallsTools(t *testing.T) {
+	var calls int32
+	srv := reactMock(t, AgentVerifyRevision, &calls)
+	defer srv.Close()
+	client := NewLLMClient(LLMConfig{Enabled: true, BaseURL: srv.URL, APIKey: "k", Model: "mock", Timeout: 5 * time.Second})
+	in := agentFixture()
+	step, err := client.DecideWithReAct(context.Background(), in, DecideNextAction(in))
+	if err != nil {
+		t.Fatalf("ReAct 决策失败：%v", err)
+	}
+	if step.DecidedBy != AgentDecidedByLLM {
+		t.Errorf("应标记为模型决策，实际 %s", step.DecidedBy)
+	}
+	if step.Action != AgentVerifyRevision {
+		t.Errorf("应按模型选择执行，实际 %s", step.Action)
+	}
+	if len(step.ModelTools) == 0 || step.ModelTools[0].Name != "permitted_actions" {
+		t.Errorf("应记录模型调用过的工具，实际 %+v", step.ModelTools)
+	}
+	if atomic.LoadInt32(&calls) < 2 {
+		t.Errorf("应至少两轮请求（工具调用 + 收尾），实际 %d", calls)
+	}
+}
+
+func TestReActRejectsDisallowedFinalAction(t *testing.T) {
+	var calls int32
+	srv := reactMock(t, AgentComplete, &calls)
+	defer srv.Close()
+	client := NewLLMClient(LLMConfig{Enabled: true, BaseURL: srv.URL, APIKey: "k", Model: "mock", Timeout: 5 * time.Second})
+	in := agentFixture()
+	if _, err := client.DecideWithReAct(context.Background(), in, DecideNextAction(in)); err == nil {
+		t.Fatal("越过允许集合的动作应被拒绝")
+	}
+}
