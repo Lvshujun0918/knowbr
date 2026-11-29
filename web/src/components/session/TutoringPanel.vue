@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../../api/client'
-import type { AgentStep, Hint, HintState, Revision, Session, TransferState } from '../../types'
+import type { AgentStep, AgentToolCall, Hint, HintState, Revision, Session, TransferState } from '../../types'
 import { errorMessage, formatDateTime, hintLevelLabel, progressLabel, progressTagKind } from '../../lib/utils'
 import AlertBox from '../AlertBox.vue'
 import UiDisclosure from '../ui/UiDisclosure.vue'
@@ -41,6 +41,8 @@ async function requestHint(level: number): Promise<void> {
     if (res.alreadyProvided) {
       hintNotice.value = `${hintLevelLabel(level)}此前已提供过，已为你再次展示，不会重复记录。`
     }
+    // 提示变了，智能体的下一步也会变；重新连一次流式核对。
+    loadAgent()
   } catch (err) {
     panelError.value = errorMessage(err)
   } finally {
@@ -56,6 +58,8 @@ async function submitRevision(): Promise<void> {
     const res = await api.addRevision(props.session.id, revisionText.value)
     emit('update', { hints: props.session.hints, hintState: res.hintState, revisions: res.revisions })
     revisionText.value = ''
+    // 修正解释会改变下一步判断，刷新一次智能体状态。
+    loadAgent()
   } catch (err) {
     panelError.value = errorMessage(err)
   } finally {
@@ -82,6 +86,16 @@ const busy = computed(() => hintPending.value !== 0 || revisionPending.value || 
 
 const agent = ref<AgentStep | null>(null)
 const agentPending = ref(false)
+const agentStreaming = ref(false)
+const liveTools = ref<AgentToolCall[]>([])
+let agentEventSource: EventSource | null = null
+
+/** 流式过程中先显示已跑完的工具，决策到达后以完整结果为准。 */
+const displayTools = computed<AgentToolCall[]>(() => {
+  const done = agent.value?.modelTools
+  if (done && done.length > 0) return done
+  return liveTools.value
+})
 /** 决策链路的中文名，让「这一步是谁定的」一眼可见。 */
 const engineLabel = computed(() => {
   switch (agent.value?.engine) {
@@ -102,8 +116,42 @@ const agentSeconds = computed(() => {
 const agentNote = ref('')
 const agentError = ref('')
 
-async function loadAgent(): Promise<void> {
+function closeAgentStream(): void {
+  agentEventSource?.close()
+  agentEventSource = null
+  agentStreaming.value = false
+}
+
+/** 先走 SSE：边核对边把工具结果推到界面上；不支持或断开时退回一次性请求。 */
+function loadAgent(): void {
   agentError.value = ''
+  liveTools.value = []
+  closeAgentStream()
+
+  if (typeof EventSource === 'undefined') {
+    void fetchAgentOnce()
+    return
+  }
+  agentStreaming.value = true
+  const source = new EventSource(`/api/sessions/${encodeURIComponent(props.session.id)}/agent/stream`)
+  agentEventSource = source
+  source.addEventListener('tool_end', (event) => {
+    const data = JSON.parse((event as MessageEvent).data) as AgentToolCall
+    liveTools.value = [...liveTools.value, data]
+  })
+  source.addEventListener('decision', (event) => {
+    agent.value = JSON.parse((event as MessageEvent).data) as AgentStep
+  })
+  source.addEventListener('done', () => {
+    closeAgentStream()
+  })
+  source.addEventListener('error', () => {
+    closeAgentStream()
+    if (!agent.value) void fetchAgentOnce()
+  })
+}
+
+async function fetchAgentOnce(): Promise<void> {
   try {
     const res = await api.getAgent(props.session.id)
     agent.value = res.agent
@@ -119,6 +167,7 @@ async function runAgentStep(): Promise<void> {
   try {
     const res = await api.agentStep(props.session.id)
     agent.value = res.agent
+    liveTools.value = []
     agentNote.value = res.executedNote
     emit('update', { hints: res.hints ?? props.session.hints, hintState: res.hintState, revisions: props.session.revisions })
   } catch (err) {
@@ -129,8 +178,10 @@ async function runAgentStep(): Promise<void> {
 }
 
 onMounted(() => {
-  void loadAgent()
+  loadAgent()
 })
+
+onBeforeUnmount(closeAgentStream)
 
 const planStatusLabel: Record<string, string> = { done: '已完成', current: '进行中', pending: '待进行' }
 </script>
@@ -223,7 +274,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
                 <span v-if="agent?.modelTools?.length">· {{ agent.modelTools.length }} 次工具调用</span>
               </p>
             </div>
-            <span class="agent-dot" :class="{ 'is-live': agentPending }" aria-hidden="true"></span>
+            <span class="agent-dot" :class="{ 'is-live': agentPending || agentStreaming }" aria-hidden="true"></span>
           </div>
           <template v-if="agent">
             <div class="tag-row">
@@ -234,11 +285,11 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
             <p class="agent-card__title">{{ agent.title }}</p>
             <p class="side-note">决策依据：{{ agent.reason }}</p>
 
-            <div v-if="(agent.modelTools && agent.modelTools.length > 0) || agentPending" class="agent-run">
+            <div v-if="displayTools.length > 0 || agentPending || agentStreaming" class="agent-run">
               <h3 class="card__subtitle">工作记录</h3>
               <ol class="agent-run__list">
                 <li
-                  v-for="(t, i) in agent.modelTools ?? []"
+                  v-for="(t, i) in displayTools"
                   :key="'mt' + i"
                   class="agent-run__item"
                 >
@@ -251,7 +302,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
                     <p class="agent-run__result">{{ t.result }}</p>
                   </div>
                 </li>
-                <li v-if="agentPending" class="agent-run__item is-live">
+                <li v-if="agentPending || agentStreaming" class="agent-run__item is-live">
                   <span class="agent-run__index">…</span>
                   <div class="agent-run__body">
                     <span class="agent-run__name">正在核对材料、提示进度与本机历史</span>
