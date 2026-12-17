@@ -19,21 +19,24 @@ import (
 
 // Config 是服务端运行配置。
 type Config struct {
-	Port    string
-	WebDist string
-	Version string
+	Port        string
+	WebDist     string
+	Version     string
+	MaterialDir string
 }
 
 // Server 持有依赖并对外提供路由。
 type Server struct {
-	store     *store.Store
-	llm       *services.LLMClient
-	llmModel  string
-	agent     *services.AgentRuntime
-	executors map[string]services.Executor
-	webDist   string
-	version   string
-	startedAt time.Time
+	store       *store.Store
+	llm         *services.LLMClient
+	llmModel    string
+	agent       *services.AgentRuntime
+	executors   map[string]services.Executor
+	webDist     string
+	version     string
+	startedAt   time.Time
+	materialDir string
+	mineru      *services.MinerUClient
 }
 
 // NewServer 构造服务端。
@@ -42,14 +45,23 @@ func NewServer(st *store.Store, cfg Config, llm *services.LLMClient) *Server {
 	if llm != nil {
 		model = llm.Model()
 	}
+	materialDir := strings.TrimSpace(cfg.MaterialDir)
+	if materialDir == "" {
+		materialDir = strings.TrimSpace(os.Getenv("ZXQ_MATERIALS_DIR"))
+	}
+	if materialDir == "" {
+		materialDir = "data/materials"
+	}
 	s := &Server{
-		store:     st,
-		llm:       llm,
-		llmModel:  model,
-		agent:     services.NewAgentRuntime(llm, services.LoadAgentConfig()),
-		webDist:   cfg.WebDist,
-		version:   cfg.Version,
-		startedAt: time.Now(),
+		store:       st,
+		llm:         llm,
+		llmModel:    model,
+		agent:       services.NewAgentRuntime(llm, services.LoadAgentConfig()),
+		webDist:     cfg.WebDist,
+		version:     cfg.Version,
+		startedAt:   time.Now(),
+		materialDir: materialDir,
+		mineru:      services.NewMinerUClient(services.LoadMinerUConfig()),
 	}
 	s.registerDefaultExecutors()
 	return s
@@ -69,6 +81,9 @@ func (s *Server) Router() *gin.Engine {
 		apiGroup.GET("/meta", s.Meta)
 		apiGroup.GET("/demo-cases", s.DemoCases)
 		apiGroup.POST("/metrics/compute", s.ComputeMetricsEndpoint)
+		apiGroup.POST("/materials", s.CreateMaterial)
+		apiGroup.GET("/materials/:id", s.GetMaterial)
+		apiGroup.POST("/materials/:id/sessions", s.CreateSessionFromMaterial)
 		apiGroup.GET("/sessions", s.ListSessions)
 		apiGroup.POST("/sessions", s.CreateSession)
 		apiGroup.DELETE("/sessions", s.ClearSessions)

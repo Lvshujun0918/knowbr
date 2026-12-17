@@ -59,6 +59,7 @@ func (s *Server) sessionDTO(sess *models.Session) models.SessionDTO {
 		LLMFallbackReason: sess.LLMFallbackReason,
 		IsDemo:            sess.IsDemo,
 		DemoCaseID:        sess.DemoCaseID,
+		MaterialID:        sess.MaterialID,
 		Experiment: models.ExperimentDTO{
 			ExperimentTitle:    sess.ExperimentTitle,
 			ExperimentGoal:     sess.ExperimentGoal,
@@ -88,6 +89,12 @@ func (s *Server) sessionDTO(sess *models.Session) models.SessionDTO {
 	}
 	if sess.IsDemo {
 		dto.DataNotice = demoNotice(sess.DemoCaseID)
+	}
+	if sess.MaterialID != "" {
+		if mat, err := s.store.GetMaterial(sess.MaterialID); err == nil {
+			mdto := materialDTO(mat)
+			dto.Material = &mdto
+		}
 	}
 	return dto
 }

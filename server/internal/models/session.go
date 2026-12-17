@@ -106,6 +106,8 @@ type Session struct {
 	LLMFallbackReason string `gorm:"size:255" json:"llmFallbackReason"`
 	IsDemo            bool   `json:"isDemo"`
 	DemoCaseID        string `gorm:"size:40" json:"demoCaseId"`
+	// MaterialID 指向通过上传报告创建的材料；旧的手动填表流程为空。
+	MaterialID string `gorm:"size:40;index" json:"-"`
 
 	ExperimentTitle    string `gorm:"size:200" json:"experimentTitle"`
 	ExperimentGoal     string `gorm:"type:text" json:"experimentGoal"`
@@ -228,6 +230,8 @@ type SessionDTO struct {
 	LLMFallbackReason string             `json:"llmFallbackReason,omitempty"`
 	IsDemo            bool               `json:"isDemo"`
 	DemoCaseID        string             `json:"demoCaseId,omitempty"`
+	MaterialID        string             `json:"materialId,omitempty"`
+	Material          *MaterialDTO       `json:"material,omitempty"`
 	DataNotice        string             `json:"dataNotice,omitempty"`
 	Experiment        ExperimentDTO      `json:"experiment"`
 	Matrix            json.RawMessage    `json:"matrix,omitempty"`

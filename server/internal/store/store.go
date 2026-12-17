@@ -32,7 +32,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&models.Session{}, &models.AgentRun{}); err != nil {
+	if err := db.AutoMigrate(&models.Session{}, &models.AgentRun{}, &models.Material{}); err != nil {
 		return nil, err
 	}
 	return &Store{db: db}, nil
@@ -110,6 +110,25 @@ func (s *Store) DeleteAll() (int64, error) {
 	}
 	_ = s.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&models.AgentRun{}).Error
 	return res.RowsAffected, nil
+}
+
+// CreateMaterial 保存一条新材料记录。
+func (s *Store) CreateMaterial(m *models.Material) error { return s.db.Create(m).Error }
+
+// SaveMaterial 更新一条材料记录。
+func (s *Store) SaveMaterial(m *models.Material) error { return s.db.Save(m).Error }
+
+// GetMaterial 按 ID 读取材料。
+func (s *Store) GetMaterial(id string) (*models.Material, error) {
+	var m models.Material
+	err := s.db.First(&m, "id = ?", id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &m, nil
 }
 
 // CreateAgentRun 保存一次智能体决策运行记录。
