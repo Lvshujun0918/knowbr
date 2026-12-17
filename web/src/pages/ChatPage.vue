@@ -556,7 +556,7 @@ watch(
 .chat-bubble--user {
   background: var(--c-primary);
   border-color: var(--c-primary);
-  color: #fff;
+  color: var(--c-on-primary);
 }
 .chat-bubble--assistant {
   background: var(--c-surface-2);
@@ -643,7 +643,7 @@ watch(
 .chat-error {
   margin: 0 var(--sp-4) var(--sp-2);
   padding: 10px 12px;
-  border: 1px solid #f6c9cf;
+  border: 1px solid var(--c-danger-line);
   border-radius: var(--r-sm);
   background: var(--c-danger-bg);
   color: var(--c-danger);

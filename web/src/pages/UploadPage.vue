@@ -220,6 +220,7 @@ onBeforeUnmount(stopPolling)
 }
 .upload-only {
   max-width: 720px;
+  margin-inline: auto;
 }
 .upload-note {
   margin: var(--sp-3) 0 0;

@@ -116,7 +116,7 @@ defineProps<{ evidence: EvidenceCard }>()
 .evidence-card__missing {
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid #f3ddb5;
+  border: 1px solid var(--c-warning-line);
   border-radius: var(--r-sm);
   background: var(--c-warning-bg);
   color: var(--c-warning);
