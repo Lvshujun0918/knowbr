@@ -30,6 +30,8 @@ type Server struct {
 	store       *store.Store
 	llm         *services.LLMClient
 	llmModel    string
+	agent       *services.AgentRuntime
+	executors   map[string]services.Executor
 	webDist     string
 	version     string
 	startedAt   time.Time
@@ -50,16 +52,19 @@ func NewServer(st *store.Store, cfg Config, llm *services.LLMClient) *Server {
 	if materialDir == "" {
 		materialDir = "data/materials"
 	}
-	return &Server{
+	s := &Server{
 		store:       st,
 		llm:         llm,
 		llmModel:    model,
+		agent:       services.NewAgentRuntime(llm, services.LoadAgentConfig()),
 		webDist:     cfg.WebDist,
 		version:     cfg.Version,
 		startedAt:   time.Now(),
 		materialDir: materialDir,
 		mineru:      services.NewMinerUClient(services.LoadMinerUConfig()),
 	}
+	s.registerDefaultExecutors()
+	return s
 }
 
 // Router 组装全部路由。
@@ -85,6 +90,7 @@ func (s *Server) Router() *gin.Engine {
 		apiGroup.GET("/sessions/:id/chat", s.GetChat)
 		apiGroup.POST("/sessions/:id/chat", s.PostChat)
 		apiGroup.POST("/sessions/:id/chat/action", s.PostChatAction)
+		apiGroup.GET("/sessions/:id/agent/runs", s.AgentRuns)
 		apiGroup.GET("/sessions/:id/export", s.ExportSummary)
 		apiGroup.GET("/teacher/overview", s.TeacherOverview)
 		apiGroup.POST("/teacher/records/:id/review", s.SaveTeacherReview)

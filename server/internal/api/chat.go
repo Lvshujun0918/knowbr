@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -170,12 +171,19 @@ func (s *Server) PostChat(c *gin.Context) {
 		}
 		s.appendAskTurn(sess, message, answer)
 	}
+	var agentInfo gin.H
+	result, execResult, err := s.runChatAgentStep(c.Request.Context(), sess, "", false, false)
+	if err != nil {
+		log.Printf("记录智能体决策建议失败：%v", err)
+	} else {
+		agentInfo = chatAgentPayload(result, execResult)
+	}
 	sess.UpdatedAt = time.Now().UTC()
 	if err := s.store.Save(sess); err != nil {
 		fail(c, 500, "INTERNAL", "保存会话失败："+err.Error(), "")
 		return
 	}
-	s.respondChat(c, sess)
+	s.respondChat(c, sess, agentInfo)
 }
 
 func (s *Server) appendAskTurn(sess *models.Session, question, answer string) {
@@ -512,51 +520,17 @@ func (s *Server) chatActionHint(c *gin.Context, sess *models.Session) {
 		fail(c, 400, "HINT_EXHAUSTED", "三级提示已经全部给出，可以提交你的修正解释或进入迁移测试。", "")
 		return
 	}
-	state, ok := decodeJSON[models.HintState](sess.HintStateJSON)
-	if !ok {
-		state = models.HintState{NextLevel: 1, MaxLevel: 3}
-	}
-	used := map[int]bool{}
-	for _, h := range hints {
-		used[h.Level] = true
-	}
-	level := state.NextLevel
-	if level < 1 || level > 3 || used[level] {
-		level = 0
-		for i := 1; i <= 3; i++ {
-			if !used[i] {
-				level = i
-				break
-			}
-		}
-	}
-	if level == 0 {
-		fail(c, 400, "HINT_EXHAUSTED", "三级提示已经全部给出。", "")
-		return
-	}
-	hint, newState, err := s.buildHint(c.Request.Context(), sess, level, true)
+	result, execResult, err := s.runChatAgentStep(c.Request.Context(), sess, services.AgentGiveHint, true, true)
 	if err != nil {
-		fail(c, 400, "HINT_LEVEL_INVALID", err.Error(), "")
+		fail(c, 400, "HINT_FAILED", "智能体暂时无法给出提示："+err.Error(), "")
 		return
-	}
-	if !used[hint.Level] {
-		hints = append(hints, hint)
-	}
-	sess.HintsJSON = encodeJSON(hints)
-	sess.HintStateJSON = encodeJSON(newState)
-	if sess.Status == models.StatusDiagnosed {
-		sess.Status = models.StatusTutoring
 	}
 	sess.UpdatedAt = time.Now().UTC()
-	if _, err := s.addChatMessage(sess.ID, models.ChatRoleAssistant, models.ChatKindHint, hint.Content, hint); err != nil {
-		fail(c, 500, "INTERNAL", "保存提示失败："+err.Error(), "")
-		return
-	}
 	if err := s.store.Save(sess); err != nil {
 		fail(c, 500, "INTERNAL", "保存提示失败："+err.Error(), "")
 		return
 	}
-	s.respondChat(c, sess)
+	s.respondChat(c, sess, chatAgentPayload(result, execResult))
 }
 
 func (s *Server) chatActionRevision(c *gin.Context, sess *models.Session, content string) {
@@ -616,26 +590,24 @@ func (s *Server) chatActionRevision(c *gin.Context, sess *models.Session, conten
 		_, _ = s.addChatMessage(sess.ID, models.ChatRoleAssistant, models.ChatKindText,
 			"这已经是连续两轮没有进展了，我把本次学习标记为建议教师介入，并记录了原因："+newState.TeacherReason, nil)
 	}
+	var agentInfo gin.H
+	result, execResult, err := s.runChatAgentStep(c.Request.Context(), sess, "", true, false)
+	if err != nil {
+		log.Printf("修正后继续决策失败：%v", err)
+	} else {
+		agentInfo = chatAgentPayload(result, execResult)
+	}
 	if err := s.store.Save(sess); err != nil {
 		fail(c, 500, "INTERNAL", "保存解释失败："+err.Error(), "")
 		return
 	}
-	s.respondChat(c, sess)
+	s.respondChat(c, sess, agentInfo)
 }
 
 func (s *Server) chatActionTransfer(c *gin.Context, sess *models.Session) {
-	state, err := s.generateOrLoadTransfer(sess)
+	result, execResult, err := s.runChatAgentStep(c.Request.Context(), sess, services.AgentAdvanceTransfer, true, false)
 	if err != nil {
-		fail(c, 500, "INTERNAL", "生成迁移题失败："+err.Error(), "")
-		return
-	}
-	if !state.Answered {
-		state.ReferenceAnswer = ""
-		state.ExpectedPoints = nil
-	}
-	if _, err := s.addChatMessage(sess.ID, models.ChatRoleAssistant, models.ChatKindTransferQuestion,
-		"现在换一个新情境，先独立作答，提交后才会显示参考答案。", state); err != nil {
-		fail(c, 500, "INTERNAL", "保存迁移题失败："+err.Error(), "")
+		fail(c, 500, "TRANSFER_FAILED", "生成迁移题失败："+err.Error(), "")
 		return
 	}
 	sess.UpdatedAt = time.Now().UTC()
@@ -643,7 +615,7 @@ func (s *Server) chatActionTransfer(c *gin.Context, sess *models.Session) {
 		fail(c, 500, "INTERNAL", "保存迁移题失败："+err.Error(), "")
 		return
 	}
-	s.respondChat(c, sess)
+	s.respondChat(c, sess, chatAgentPayload(result, execResult))
 }
 
 func (s *Server) generateOrLoadTransfer(sess *models.Session) (services.TransferState, error) {
@@ -725,11 +697,18 @@ func (s *Server) chatActionTransferAnswer(c *gin.Context, sess *models.Session, 
 		fail(c, 500, "INTERNAL", "保存评分失败："+err.Error(), "")
 		return
 	}
+	var agentInfo gin.H
+	result, execResult, err := s.runChatAgentStep(c.Request.Context(), sess, "", false, false)
+	if err != nil {
+		log.Printf("评分后记录智能体决策建议失败：%v", err)
+	} else {
+		agentInfo = chatAgentPayload(result, execResult)
+	}
 	if err := s.store.Save(sess); err != nil {
 		fail(c, 500, "INTERNAL", "保存答案失败："+err.Error(), "")
 		return
 	}
-	s.respondChat(c, sess)
+	s.respondChat(c, sess, agentInfo)
 }
 
 func (s *Server) chatActionComplete(c *gin.Context, sess *models.Session) {
@@ -738,33 +717,28 @@ func (s *Server) chatActionComplete(c *gin.Context, sess *models.Session) {
 		fail(c, 400, "TRANSFER_INCOMPLETE", "请先完成迁移题作答，再结束本次学习。", "")
 		return
 	}
-	state = services.RevealReference(state)
-	state.Completed = true
-	sess.TransferJSON = encodeJSON(state)
-	sess.Status = models.StatusCompleted
-	sess.UpdatedAt = time.Now().UTC()
-	summary, markdown, err := s.buildAndStoreSummary(sess)
+	result, execResult, err := s.runChatAgentStep(c.Request.Context(), sess, services.AgentComplete, true, false)
 	if err != nil {
 		fail(c, 500, "INTERNAL", "生成学习摘要失败："+err.Error(), "")
 		return
 	}
-	if _, err := s.addChatMessage(sess.ID, models.ChatRoleAssistant, models.ChatKindSummary,
-		"本次学习反馈已生成，可以复制或导出。", gin.H{"summary": summary, "markdown": markdown}); err != nil {
-		fail(c, 500, "INTERNAL", "保存学习反馈失败："+err.Error(), "")
-		return
-	}
+	sess.UpdatedAt = time.Now().UTC()
 	if err := s.store.Save(sess); err != nil {
 		fail(c, 500, "INTERNAL", "保存学习反馈失败："+err.Error(), "")
 		return
 	}
-	s.respondChat(c, sess)
+	s.respondChat(c, sess, chatAgentPayload(result, execResult))
 }
 
-func (s *Server) respondChat(c *gin.Context, sess *models.Session) {
+func (s *Server) respondChat(c *gin.Context, sess *models.Session, agent gin.H) {
 	msgs, err := s.chatMessages(sess.ID)
 	if err != nil {
 		fail(c, 500, "INTERNAL", "读取对话失败："+err.Error(), "")
 		return
 	}
-	c.JSON(200, gin.H{"ok": true, "messages": msgs, "session": s.sessionDTO(sess)})
+	resp := gin.H{"ok": true, "messages": msgs, "session": s.sessionDTO(sess)}
+	if agent != nil {
+		resp["agent"] = agent
+	}
+	c.JSON(200, resp)
 }
