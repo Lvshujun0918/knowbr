@@ -105,14 +105,16 @@ defineProps<{ evidence: EvidenceCard }>()
 }
 .evidence-card__title {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--fs-lead);
+  font-weight: 700;
   line-height: var(--lh-snug);
 }
 .evidence-card__missing {
   margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--c-warning);
+  padding: 10px 12px;
+  border: 1px solid #f3ddb5;
+  border-radius: var(--r-sm);
   background: var(--c-warning-bg);
   color: var(--c-warning);
   font-size: var(--fs-small);
@@ -143,8 +145,9 @@ defineProps<{ evidence: EvidenceCard }>()
   white-space: pre-wrap;
 }
 .evidence-card__section h4 {
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   font-size: var(--fs-caption);
+  font-weight: 700;
   color: var(--c-ink-2);
 }
 .evidence-card__list {
@@ -170,7 +173,8 @@ defineProps<{ evidence: EvidenceCard }>()
 .evidence-card__details summary {
   cursor: pointer;
   font-size: var(--fs-small);
-  color: var(--c-ink-2);
+  font-weight: 600;
+  color: var(--c-primary);
 }
 .evidence-card__metrics {
   margin: 6px 0;

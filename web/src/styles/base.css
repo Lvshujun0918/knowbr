@@ -2,6 +2,7 @@
    基础层：重置、排版默认值、表单控件、表格骨架、焦点与跳转链接
    ============================================================ */
 
+@layer base {
 *,
 *::before,
 *::after {
@@ -10,10 +11,12 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
+  min-height: 100vh;
   background: var(--c-paper);
   color: var(--c-ink);
   font-family: var(--font-sans);
@@ -28,7 +31,7 @@ h2,
 h3,
 h4 {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-weight: var(--fw-bold);
   line-height: var(--lh-tight);
   letter-spacing: var(--ls-tight);
@@ -71,8 +74,9 @@ kbd {
 }
 
 code {
-  padding: 1px 4px;
+  padding: 1px 5px;
   background: var(--c-surface-3);
+  color: var(--c-primary-strong);
   border-radius: var(--r-xs);
 }
 
@@ -87,7 +91,6 @@ code {
   outline-offset: 2px;
 }
 
-/* 下拉项、菜单项用高亮底色表示位置，不再叠一层焦点框 */
 [role="option"]:focus-visible,
 [role="menuitem"]:focus-visible {
   outline: none;
@@ -98,6 +101,11 @@ button {
   color: inherit;
 }
 
+button:not(:disabled),
+[role="button"]:not(:disabled) {
+  cursor: pointer;
+}
+
 /* ---------- 跳到主要内容 ---------- */
 .skip-link {
   position: absolute;
@@ -105,7 +113,7 @@ button {
   top: -60px;
   z-index: 100;
   padding: var(--sp-2) var(--sp-4);
-  background: var(--c-ink);
+  background: var(--c-primary-strong);
   color: #fff;
   border-radius: var(--r-sm);
   font-size: var(--fs-small);
@@ -117,15 +125,15 @@ button {
   text-decoration: none;
 }
 
-/* ---------- 表单控件 ---------- */
+/* ---------- 原生表单控件（矩阵编辑器、文件选择等局部场景） ---------- */
 .input,
 .textarea,
 select.input {
   display: block;
   width: 100%;
-  padding: 9px 12px;
+  padding: 8px 10px;
   font-family: inherit;
-  font-size: var(--fs-body);
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--c-ink);
   background: var(--c-surface);
@@ -135,8 +143,9 @@ select.input {
 }
 
 .input:hover,
-.textarea:hover {
-  border-color: var(--c-ink-3);
+.textarea:hover,
+select.input:hover {
+  border-color: #9aabc2;
 }
 
 .input:focus,
@@ -144,19 +153,43 @@ select.input {
 select.input:focus {
   outline: none;
   border-color: var(--c-primary);
-  box-shadow: 0 0 0 3px var(--c-primary-soft);
+  box-shadow: 0 0 0 3px rgba(15, 76, 156, 0.12);
 }
 
 .input::placeholder,
 .textarea::placeholder {
-  color: var(--c-ink-3);
+  color: #8c99ad;
+}
+
+.input[type="file"] {
+  padding: 6px 8px;
+  line-height: 1.8;
+}
+
+.input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  padding: 4px 10px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--r-xs);
+  background: var(--c-surface-2);
+  color: var(--c-ink-2);
+  font: inherit;
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--t-fast), border-color var(--t-fast);
+}
+
+.input[type="file"]::file-selector-button:hover {
+  border-color: var(--c-primary-line);
+  background: var(--c-primary-soft);
 }
 
 .input--sm {
   width: auto;
   display: inline-block;
-  padding: 5px 8px;
-  font-size: var(--fs-small);
+  padding: 4px 8px;
+  font-size: var(--fs-caption);
 }
 
 .textarea {
@@ -167,7 +200,7 @@ select.input:focus {
 .textarea--mono,
 .input--mono {
   font-family: var(--font-mono);
-  font-size: var(--fs-small);
+  font-size: var(--fs-caption);
   line-height: 1.65;
 }
 
@@ -179,7 +212,8 @@ select.input:focus {
   font-variant-numeric: tabular-nums;
 }
 
-.table caption {
+.table caption,
+.table-caption {
   caption-side: top;
   padding-bottom: var(--sp-2);
   color: var(--c-ink-3);
@@ -196,17 +230,18 @@ select.input:focus {
 }
 
 .table thead th {
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-  font-weight: var(--fw-medium);
-  letter-spacing: var(--ls-wide);
-  color: var(--c-ink-3);
+  background: var(--c-surface-2);
+  font-family: var(--font-sans);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--c-ink-2);
   border-bottom: 1px solid var(--c-line-strong);
   white-space: nowrap;
 }
 
 .table tbody th {
-  font-weight: var(--fw-medium);
+  font-weight: 500;
   color: var(--c-ink);
 }
 
@@ -218,6 +253,12 @@ select.input:focus {
 .table tbody tr:hover td,
 .table tbody tr:hover th {
   background: var(--c-surface-2);
+}
+
+.table--matrix .table__diag {
+  background: var(--c-primary-soft);
+  color: var(--c-primary-strong);
+  font-weight: 600;
 }
 
 .table-scroll {
@@ -241,7 +282,7 @@ select.input:focus {
   color: var(--c-success);
 }
 
-/* 减少动态效果：把动效令牌归零，组件里的 transition 全部引用这两个变量 */
+/* 减少动态效果 */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --t-fast: 0ms;
@@ -251,4 +292,13 @@ select.input:focus {
   html {
     scroll-behavior: auto;
   }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 }
