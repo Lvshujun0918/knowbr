@@ -76,6 +76,8 @@ type Diagnosis struct {
 }
 
 // DiagnoseInput 是诊断所需的学生材料。
+// HaveMaterial / Evidence / TaskTypeOverride 供上传报告的新对话流程使用：
+// 报告解析出的证据卡参与完整度检查与通用项目诊断，旧的手动填表流程保持这三项为空。
 type DiagnoseInput struct {
 	ExperimentTitle    string
 	ExperimentGoal     string
@@ -90,6 +92,9 @@ type DiagnoseInput struct {
 	Labels             []string
 	Metrics            *MatrixMetrics
 	DemoCaseID         string
+	HaveMaterial       bool
+	Evidence           *EvidenceCard
+	TaskTypeOverride   string
 }
 
 // Mastery 常量对应需求文档中的掌握情况枚举。
@@ -117,8 +122,15 @@ func MasteryLabel(status string) string {
 
 // Diagnose 依据学生材料与计算结果生成诊断（规则引擎，不依赖外部模型）。
 func Diagnose(in DiagnoseInput) Diagnosis {
-	taskType := DetectTaskType(in)
+	taskType := in.TaskTypeOverride
+	if taskType == "" {
+		taskType = DetectTaskType(in)
+	}
 	tt := content.TaskTypeOrDefault(taskType)
+	taskTypeLabel := tt.Label
+	if taskType == content.TaskGeneric && in.HaveMaterial {
+		taskTypeLabel = "通用项目（未匹配既有任务画像）"
+	}
 	completeness := CheckCompleteness(in, taskType)
 	text := in.Explanation + " " + in.Question
 
@@ -136,7 +148,7 @@ func Diagnose(in DiagnoseInput) Diagnosis {
 		MatchedArchetypes: []ArchetypeRef{},
 		MatrixFacts:       MatrixFacts(in.Metrics),
 		TaskType:          taskType,
-		TaskTypeLabel:     tt.Label,
+		TaskTypeLabel:     taskTypeLabel,
 		TaskFocus:         nonNil(tt.FocusKnowledge),
 		TaskOffTopic:      nonNil(tt.OffTopic),
 		EvidenceNeeds:     BuildEvidenceNeeds(in, taskType),
@@ -149,6 +161,13 @@ func Diagnose(in DiagnoseInput) Diagnosis {
 		diag.Evidence = append(diag.Evidence, MatrixFacts(in.Metrics)...)
 		for range MatrixFacts(in.Metrics) {
 			diag.EvidenceSource = append(diag.EvidenceSource, "混淆矩阵计算")
+		}
+	}
+	if in.HaveMaterial && in.Evidence != nil {
+		lines := EvidenceSummaryLines(*in.Evidence)
+		diag.Evidence = append(diag.Evidence, lines...)
+		for range lines {
+			diag.EvidenceSource = append(diag.EvidenceSource, "报告解析")
 		}
 	}
 	quotes, quoteSources := explanationQuotes(in.Explanation)
@@ -206,6 +225,26 @@ func Diagnose(in DiagnoseInput) Diagnosis {
 
 	// 陈述与证据矛盾：即使没有命中其它规则，也按“混淆矩阵读数”归类，才能给出针对性的提示与迁移题。
 	diag.Contradiction = contra
+	if taskType == content.TaskGeneric && in.HaveMaterial {
+		// 通用项目画像：不走七类任务的误区规则，只依据学生主张与报告证据的对应关系。
+		diag.Contradiction = contra
+		claims := AnalyzeClaims(in, taskType, diag.Contradiction)
+		diag.Claims = claims
+		diag.Knowledge = BuildKnowledge(taskType, claims)
+		diag.PrimaryClaimID = primaryClaimID(claims)
+		diag.MainIssue = buildMainIssue(in, taskType, nil, diag.Contradiction, claims)
+		diag.Reasoning = genericReasoning(in, taskType, diag.Contradiction)
+		diag.MasteryStatus = judgeMasteryFromClaims(claims)
+		diag.MasteryLabel = MasteryLabel(diag.MasteryStatus)
+		diag.NextStep = buildNextStep(in, taskType, nil, diag.Contradiction, claims)
+		if len(diag.Categories) == 0 {
+			diag.Categories = []CategoryRef{{content.CategoryBoundary, content.CategoryLabel(content.CategoryBoundary)}}
+		}
+		diag.PrimaryCategory = diag.Categories[0].Code
+		diag.PrimaryCategoryName = diag.Categories[0].Label
+		return diag
+	}
+
 	if diag.Contradiction.Detected {
 		if e2, ok := archetypeByCode("E2"); ok {
 			already := false
@@ -295,6 +334,24 @@ func CheckCompleteness(in DiagnoseInput, taskType string) Completeness {
 	if !c.HaveExplanation {
 		c.Missing = append(c.Missing, "学生自己的实验解释（必填）")
 	}
+	// 通用项目画像不套用分类指标/类别分布要求：只要有学生自己的解释，且报告里抽到了
+	// 结论或结果证据，就可以开展通用核对；缺什么由对话追问。
+	if taskType == content.TaskGeneric && in.HaveMaterial {
+		haveReport := in.Evidence != nil && (in.Evidence.CoreClaim != "" || len(in.Evidence.KeyResults) > 0 || in.ExperimentGoal != "")
+		if !haveReport {
+			c.Missing = append(c.Missing, "报告中的核心结论或结果证据")
+			c.Limitations = append(c.Limitations, "报告解析结果里没有找到明确的结论或结果数值，只能先就你的表述提问，不能核对证据。")
+		}
+		if !c.HaveTaskGoal {
+			c.Missing = append(c.Missing, "实验目标或研究问题")
+			c.Limitations = append(c.Limitations, "未抽取到实验目标或研究问题，系统只能按通用项目核对证据引用，不能判断结论是否回答了研究问题。")
+		}
+		if !c.HaveExplanation {
+			c.Limitations = append(c.Limitations, "还没有收集到学生自己的判断；系统不会替学生下结论。")
+		}
+		c.Sufficient = c.HaveExplanation && haveReport
+		return c
+	}
 	// 混淆矩阵与类别分布属于分类类任务的必需材料，对训练稳定性/结构比较任务则不是。
 	needsMatrix := taskType == content.TaskClassification || taskType == content.TaskGeneric
 	if !c.HaveMatrix && needsMatrix {
@@ -381,7 +438,13 @@ func appendMissingOnce(list []string, name string) []string {
 
 func insufficientMainIssue(in DiagnoseInput, c Completeness, taskType string) string {
 	if !c.HaveExplanation {
+		if taskType == content.TaskGeneric && in.HaveMaterial {
+			return "还没有你的判断：请先说说你怎么看这份报告的结果，以及依据是什么。"
+		}
 		return "缺少你自己的实验解释，暂时无法判断你的理解情况。"
+	}
+	if taskType == content.TaskGeneric && in.HaveMaterial {
+		return "报告里还没有抽取到明确的结论或结果证据，暂时无法核对你的判断。"
 	}
 	switch taskType {
 	case content.TaskTraining:
@@ -406,6 +469,9 @@ func insufficientMainIssue(in DiagnoseInput, c Completeness, taskType string) st
 
 // insufficientReasoning 说明当前缺什么、它限制了什么结论。
 func insufficientReasoning(in DiagnoseInput, c Completeness, taskType string) string {
+	if taskType == content.TaskGeneric && in.HaveMaterial {
+		return "系统按通用项目画像处理，不套用分类、训练等专项规则，只核对你的判断与报告证据是否对应；缺少你的判断或报告结论时不会下结论。"
+	}
 	switch taskType {
 	case content.TaskTraining:
 		return "本任务需要的是训练过程中的证据（逐轮损失、梯度范数等），不需要混淆矩阵或分类指标。现有材料不足以判断训练是否真正异常，也不能确定异常的原因，因此不做任何根因结论。"
@@ -425,6 +491,13 @@ func insufficientReasoning(in DiagnoseInput, c Completeness, taskType string) st
 
 func insufficientNextStep(c Completeness, taskType string) string {
 	var steps []string
+	if taskType == content.TaskGeneric {
+		steps = []string{"请用自己的话说明：这份报告得出了什么结论？你依据报告里的哪一项结果？"}
+		if len(c.Missing) > 0 {
+			steps = append(steps, "当前缺失："+strings.Join(c.Missing, "、")+"。")
+		}
+		return strings.Join(steps, "")
+	}
 	switch taskType {
 	case content.TaskTraining:
 		steps = []string{"请补充：1) 逐轮训练日志（至少包含损失与梯度范数等数值）；2) 本次实验的任务目标与模型/数据的基本设置。"}
@@ -538,6 +611,19 @@ func buildMainIssue(in DiagnoseInput, taskType string, primary *content.Archetyp
 	if contra.Detected {
 		return ensureSentenceEnd(fmt.Sprintf("解释中的结论与混淆矩阵证据矛盾：%s", contra.Claim))
 	}
+	if taskType == content.TaskGeneric && in.HaveMaterial {
+		if id := primaryClaimID(claims); id != "" {
+			for _, c := range claims {
+				if c.ID == id {
+					return ensureSentenceEnd(fmt.Sprintf("通用项目核对：「%s」这一点还需要补充：%s", c.KnowledgePoint, c.Judgment))
+				}
+			}
+		}
+		if len(claims) > 0 {
+			return "你的表述已经把报告结果与结论联系起来，下一步要核对推理是否成立、结论边界在哪里。"
+		}
+		return "还没有收集到你的判断，暂时无法核对结论与报告证据的对应关系。"
+	}
 	if primary != nil {
 		switch primary.Code {
 		case "E1":
@@ -632,6 +718,9 @@ func genericReasoning(in DiagnoseInput, taskType string, contra Contradiction) s
 		return contra.Detail
 	}
 	base := "诊断依据为你提交的文字解释与（若提供的）程序计算结果，未引用任何你未提供的信息。"
+	if taskType == content.TaskGeneric && in.HaveMaterial {
+		return base + "本次报告未命中既有任务画像，系统按通用项目处理：只核对你的表述是否引用了报告中的结果、数值是否有出处、是否说明了理由，不套用分类或训练等专项指标规则。"
+	}
 	switch taskType {
 	case content.TaskEvaluation:
 		return base + "请重点核对数据划分、验证方式与评估结果是否支持当前结论。"
@@ -703,6 +792,19 @@ func ensureSentenceEnd(s string) string {
 }
 
 func buildNextStep(in DiagnoseInput, taskType string, primary *content.Archetype, contra Contradiction, claims []Claim) string {
+	if taskType == content.TaskGeneric && in.HaveMaterial {
+		if id := primaryClaimID(claims); id != "" {
+			for _, c := range claims {
+				if c.ID == id {
+					return c.NextQuestion
+				}
+			}
+		}
+		if len(claims) > 0 {
+			return "请补充一句：你的结论在什么条件下可能不成立？报告里有没有写到这个边界？"
+		}
+		return "请用自己的话说明：这份报告得出了什么结论？你依据报告里的哪一项结果？"
+	}
 	if contra.Detected {
 		return "请先重新读一遍混淆矩阵：第 i 行第 j 列表示“真实是类别 i、却被预测为类别 j”的样本数。请指出你的解释与矩阵中哪几个数字不符，并写出正确读法。"
 	}

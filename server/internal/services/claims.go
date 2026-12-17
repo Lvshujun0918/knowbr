@@ -750,6 +750,9 @@ func AnalyzeClaims(in DiagnoseInput, taskType string, contradiction Contradictio
 	if text == "" {
 		return []Claim{}
 	}
+	if taskType == content.TaskGeneric && in.HaveMaterial {
+		return analyzeGenericClaims(in)
+	}
 	var claims []Claim
 	usedRules := map[string]bool{}
 	for _, sentence := range claimSentenceSplitter.Split(text, -1) {
