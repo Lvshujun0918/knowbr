@@ -631,7 +631,7 @@ func applyLLMDecisionText(raw string, in AgentInput, base AgentStep, candidates 
 		return base, errors.New("模型没有给出决策理由")
 	}
 	if utf8.RuneCountInString(reason) > agentReasonMaxRunes {
-		reason = truncate(reason, agentReasonMaxRunes)
+		reason = truncate(reason, agentReasonMaxRunes-1)
 	}
 	if bad, _ := ungroundedNumber(reason, agentAllowedNumbers(in)); bad != "" {
 		return base, fmt.Errorf("决策理由引入了未提供的数值「%s」", bad)
