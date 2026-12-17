@@ -242,6 +242,8 @@ func AllTools() []AgentTool {
 type ExecRequest struct {
 	Session *models.Session
 	Step    AgentStep
+	// RequestedByStudent 表示动作由学生主动点击触发（用于提示卡片标记主动请求）。
+	RequestedByStudent bool
 }
 
 // ExecResult 是动作执行结果，接口层负责把通用字段写回响应。

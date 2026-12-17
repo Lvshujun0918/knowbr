@@ -281,6 +281,16 @@ func (r *AgentRuntime) Decide(ctx context.Context, in AgentInput, emit func(Agen
 		return result
 	}
 
+	if len(PermittedActions(in, base)) <= 1 {
+		// 只有一种合规动作（或学生已显式指定动作）时不调用模型选动作，
+		// 直接使用规则决策；不产生回退噪声，结果仍带完整工具轨迹与计划。
+		base.Engine = AgentEngineRule
+		base.EngineLabel = EngineLabel(AgentEngineRule)
+		base.DecidedBy = AgentDecidedByRule
+		result.Step = base
+		return finish()
+	}
+
 	if r == nil || r.llm == nil || !r.llm.Available() {
 		return finish()
 	}

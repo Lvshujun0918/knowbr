@@ -39,6 +39,9 @@ const (
 // PermittedActions 返回当前状态下允许的动作集合，规则引擎的选择排第一。
 // 模型的自由只在这个集合内部：证据不足、迁移题待作答、流程结束属于硬约束，不开放选择。
 func PermittedActions(in AgentInput, base AgentStep) []string {
+	if action := requestedActionOf(in); action != "" {
+		return []string{action}
+	}
 	if in.HasTransfer && !in.TransferAnswered {
 		return []string{AgentAdvanceTransfer}
 	}
@@ -172,6 +175,9 @@ type AgentInput struct {
 	TransferAnswered  bool
 	TransferCompleted bool
 	History           []models.Session
+	// RequestedAction 是学生通过界面显式请求的动作（如点击提示、进入迁移测试）。
+	// 非空时对话动作层只执行该动作；证据阻塞等硬约束仍优先于请求。
+	RequestedAction string
 }
 
 // DecideNextAction 依据当前状态选择下一步动作，并给出可核查的工具轨迹与分步计划。
@@ -224,7 +230,7 @@ func DecideNextAction(in AgentInput) AgentStep {
 		step.Action = AgentEscalate
 		step.Reason = fmt.Sprintf("修正记录工具显示连续 %d 轮没有新增可核查的证据点，规则模式的提示已难以继续推进。", in.HintState.NoProgressRounds)
 
-	case len(unresolved) > 0:
+	case len(unresolved) > 0 && len(in.Hints) < 3:
 		level := in.HintState.NextLevel
 		if level < 1 {
 			level = 1
@@ -259,12 +265,83 @@ func DecideNextAction(in AgentInput) AgentStep {
 		step.Action = AgentVerifyRevision
 		step.Reason = "当前证据状态下没有可执行的推进动作，等待学生继续提交内容。"
 	}
+	step = applyRequestedAction(in, step)
 	step.ActionLabel = agentActionLabel(step.Action)
 	step.Title = agentActionTitle(step.Action)
 	step.DecidedBy = AgentDecidedByRule
 	step.Engine = AgentEngineRule
 	step.EngineLabel = EngineLabel(step.Engine)
+	step.CanAct = actionAutoCanAct(step.Action)
 	return step
+}
+
+// applyRequestedAction 把学生显式点击的动作并入规则决策：证据阻塞仍优先，
+// 其余情况按请求执行；动作标签、提示等级与可执行标记仍由规则引擎计算。
+func applyRequestedAction(in AgentInput, step AgentStep) AgentStep {
+	req := requestedActionOf(in)
+	if req == "" {
+		return step
+	}
+	switch req {
+	case AgentGiveHint:
+		if step.Blocked || step.Action == AgentAskEvidence {
+			return step
+		}
+		level := nextHintLevelForState(in)
+		if level == 0 {
+			return step
+		}
+		step.Action = AgentGiveHint
+		step.SuggestHintLevel = level
+		step.Reason = "学生主动请求提示；规则引擎按已经用过的提示与尚未解决的知识点，给出下一级引导方向。"
+	case AgentAdvanceTransfer:
+		step.Action = AgentAdvanceTransfer
+		step.SuggestHintLevel = 0
+		step.Blocked = false
+		step.BlockedReason = ""
+		step.Requires = []string{}
+		step.Reason = "学生主动请求进入迁移测试；规则引擎按当前任务类型与已解决的知识点生成新情境题。"
+	case AgentComplete:
+		step.Action = AgentComplete
+		step.SuggestHintLevel = 0
+		step.Blocked = false
+		step.BlockedReason = ""
+		step.Requires = []string{}
+		step.Reason = "学生请求完成本次学习；迁移题已经作答，规则引擎收束学习闭环并生成学习反馈。"
+	default:
+		return step
+	}
+	step.ActionLabel = agentActionLabel(step.Action)
+	step.Title = agentActionTitle(step.Action)
+	step.CanAct = actionAutoCanAct(step.Action)
+	return step
+}
+
+// requestedActionOf 返回可被学生显式请求的动作；其他值忽略，避免绕过状态约束。
+func requestedActionOf(in AgentInput) string {
+	action := strings.TrimSpace(in.RequestedAction)
+	switch action {
+	case AgentGiveHint, AgentAdvanceTransfer, AgentComplete:
+		return action
+	}
+	return ""
+}
+
+// nextHintLevelForState 返回当前状态下第一个尚未使用的提示等级；全部用完返回 0。
+func nextHintLevelForState(in AgentInput) int {
+	used := map[int]bool{}
+	for _, h := range in.Hints {
+		used[h.Level] = true
+	}
+	if lvl := in.HintState.NextLevel; lvl >= 1 && lvl <= 3 && !used[lvl] {
+		return lvl
+	}
+	for i := 1; i <= 3; i++ {
+		if !used[i] {
+			return i
+		}
+	}
+	return 0
 }
 
 // requiredMissingEvidence 返回当前任务中必需但尚未提供的材料名称。

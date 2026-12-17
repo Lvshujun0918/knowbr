@@ -216,6 +216,10 @@ func TestAgentRuntimeFallsBackToRule(t *testing.T) {
 	}
 	runtime := NewAgentRuntimeWithEngines(llm, cfg, engines)
 	in := agentInputFromDemo(t)
+	in.Status = models.StatusTutoring
+	in.Hints = []models.Hint{{Level: 1}}
+	in.HintState = models.HintState{NextLevel: 2, MaxLevel: 3, UsedLevels: []int{1}}
+	in.Revisions = []models.Revision{{Content: "我觉得模型没问题。", Progress: "none"}}
 	result := runtime.Decide(context.Background(), in, nil)
 	if result.Step.Engine != AgentEngineRule || result.Step.DecidedBy != AgentDecidedByRule {
 		t.Errorf("最终应回退到规则引擎：%+v", result.Step)
@@ -232,6 +236,69 @@ func TestAgentRuntimeFallsBackToRule(t *testing.T) {
 	ruleOnly := off.Decide(context.Background(), in, nil)
 	if ruleOnly.Step.Engine != AgentEngineRule || len(ruleOnly.Fallbacks) != 0 {
 		t.Errorf("未配置模型时应直接使用规则：%+v", ruleOnly)
+	}
+}
+
+// 只有一种合规动作时直接走规则决策，不调用模型也不记录回退噪声。
+func TestAgentRuntimeSingleCandidateSkipsModelWithoutFallback(t *testing.T) {
+	llm := NewLLMClient(LLMConfig{Enabled: true, APIKey: "k", Model: "mock"})
+	called := 0
+	cfg := AgentConfig{EngineOrder: []string{"first", "rule"}}
+	engines := map[string]Engine{
+		"first": fakeEngine{name: "first", err: errors.New("不应被调用"), onDecide: func(context.Context) { called++ }},
+	}
+	runtime := NewAgentRuntimeWithEngines(llm, cfg, engines)
+	result := runtime.Decide(context.Background(), agentInputFromDemo(t), nil)
+	if called != 0 {
+		t.Errorf("只有一种合规动作时不应调用模型引擎，实际调用 %d 次", called)
+	}
+	if result.Step.Engine != AgentEngineRule || len(result.Fallbacks) != 0 {
+		t.Errorf("应直接使用规则且无回退：%+v", result)
+	}
+	if result.Step.Action != AgentGiveHint || result.Step.TraceID == "" {
+		t.Errorf("规则决策应保留动作与 traceId：%+v", result.Step)
+	}
+}
+
+// 学生显式请求动作时只执行该动作，并且不经模型选动作。
+func TestAgentRequestedActionOverridesAndSkipsModel(t *testing.T) {
+	in := agentInputFromDemo(t)
+	in.RequestedAction = AgentAdvanceTransfer
+	step := DecideNextAction(in)
+	if step.Action != AgentAdvanceTransfer {
+		t.Fatalf("显式请求应生效，实际 %s（%s）", step.Action, step.Reason)
+	}
+	if step.SuggestHintLevel != 0 {
+		t.Errorf("进入迁移测试不应带提示等级：%d", step.SuggestHintLevel)
+	}
+	candidates := PermittedActions(in, step)
+	if len(candidates) != 1 || candidates[0] != AgentAdvanceTransfer {
+		t.Errorf("显式请求时允许集合应只有该动作：%v", candidates)
+	}
+	if err := ValidateDecision(in, step, step); err != nil {
+		t.Errorf("显式请求的决策应通过校验：%v", err)
+	}
+
+	in = agentInputFromDemo(t)
+	in.RequestedAction = AgentGiveHint
+	step = DecideNextAction(in)
+	if step.Action != AgentGiveHint || step.SuggestHintLevel != 1 {
+		t.Errorf("显式请求提示应给出一级提示：%+v", step)
+	}
+}
+
+// 三级提示全部给完后，规则决策不再给提示，改为等待修正解释。
+func TestAgentDoesNotGiveHintAfterAllLevelsUsed(t *testing.T) {
+	in := agentInputFromDemo(t)
+	in.Status = models.StatusTutoring
+	in.Hints = []models.Hint{{Level: 1}, {Level: 2}, {Level: 3}}
+	in.HintState = models.HintState{NextLevel: 3, MaxLevel: 3, UsedLevels: []int{1, 2, 3}}
+	step := DecideNextAction(in)
+	if step.Action == AgentGiveHint {
+		t.Fatalf("三级提示用完后不应继续给提示：%+v", step)
+	}
+	if step.Action != AgentVerifyRevision {
+		t.Errorf("没有修正记录时应等待修正解释，实际 %s", step.Action)
 	}
 }
 
