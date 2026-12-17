@@ -195,7 +195,7 @@ func reactToolsWithBudget(in AgentInput, candidates []string, onEvent func(Agent
 	if maxResultRunes > 0 {
 		env.MaxResultRunes = maxResultRunes
 	}
-	registered := AllTools()
+	registered := filterToolsByTask(taskTypeOfInput(in), AllTools())
 	tools := make([]tool.BaseTool, 0, len(registered))
 	for _, inner := range registered {
 		tools = append(tools, &reactTool{inner: inner, env: env, trace: trace, onEvent: onEvent})
@@ -221,6 +221,7 @@ func buildReactPrompt(in AgentInput, candidates []string) (system, user string, 
 		"MainIssue":  in.Diagnosis.MainIssue,
 		"Points":     strings.Join(points, "、"),
 		"Candidates": strings.Join(candidates, "、"),
+		"TaskNote":   taskPromptNote(taskType),
 	}
 	return renderPrompt(PromptDecisionReAct, PromptVersionV1, vars)
 }

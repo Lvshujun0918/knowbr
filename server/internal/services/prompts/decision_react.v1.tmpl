@@ -2,6 +2,8 @@
 你可以调用的只读工具：
 {{.Tools}}
 核对完成后只输出 JSON：{"action":"动作代码","reason":"一句理由"}。
+{{if .TaskNote}}任务专属约束：{{.TaskNote}}
+{{end}}
 ---USER---
 任务类型：{{.TaskType}}
 学习状态：{{.Status}}

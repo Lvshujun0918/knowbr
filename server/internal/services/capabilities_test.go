@@ -35,7 +35,7 @@ func TestCapabilityRegistryAndPromptTemplates(t *testing.T) {
 		if _, _, err := renderPrompt(info.PromptID, info.PromptVersion, map[string]any{
 			"Facts": "测试事实", "MaxRunes": 100, "Tools": "- permitted_actions：返回动作",
 			"TaskType": "分类", "Status": "tutoring", "MainIssue": "测试问题",
-			"Points": "知识点", "Candidates": "give_hint",
+			"Points": "知识点", "Candidates": "give_hint", "TaskNote": "测试约束",
 		}); err != nil {
 			t.Errorf("提示模板 %s.%s 无法渲染：%v", info.PromptID, info.PromptVersion, err)
 		}

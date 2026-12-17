@@ -211,7 +211,11 @@ func executeToolCall(t AgentTool, env ToolEnv, args json.RawMessage, onEvent fun
 // runRuleTools 按固定顺序执行规则轨迹需要的工具，结果从注册表自动生成。
 func runRuleTools(env ToolEnv) []AgentToolCall {
 	out := make([]AgentToolCall, 0, len(ruleToolOrder))
+	taskType := taskTypeOfInput(env.Input)
 	for _, name := range ruleToolOrder {
+		if !ToolsAllowedForTask(taskType, name) {
+			continue
+		}
 		t, ok := ToolByName(name)
 		if !ok {
 			continue

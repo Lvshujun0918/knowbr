@@ -67,6 +67,16 @@ func PermittedActions(in AgentInput, base AgentStep) []string {
 	if in.HintState.NoProgressRounds >= 1 {
 		add(AgentEscalate)
 	}
+	taskType := taskTypeOfInput(in)
+	filtered := make([]string, 0, len(out))
+	for _, action := range out {
+		if ActionsAllowedForTask(taskType, action) {
+			filtered = append(filtered, action)
+		}
+	}
+	if len(filtered) > 0 {
+		return filtered
+	}
 	return out
 }
 
@@ -588,6 +598,7 @@ var singleShotCapability = CapabilitySpec[singleShotCapIn, decisionOutput]{
 		return map[string]any{
 			"Facts":    buildSingleShotFacts(in.In, in.Candidates),
 			"MaxRunes": agentReasonMaxRunes,
+			"TaskNote": taskPromptNote(taskTypeOfInput(in.In)),
 		}
 	},
 	Parse: parseDecisionOutput,
