@@ -2,8 +2,8 @@
 /**
  * 知行桥 · 交互式界面冒烟测试
  *
- * 用真实浏览器（Bun 内置 Bun.WebView）把「提交材料 → 诊断 → 分层辅导（含智能体自主决定）→
- * 迁移测试 → 学习反馈 → 学习记录」点击一遍，并断言关键界面状态。
+ * 用真实浏览器（Bun 内置 Bun.WebView）把「上传报告 → 证据卡确认 → 对话诊断 →
+ * 分层提示与修正 → 迁移测试 → 学习反馈 → 学习记录删除」点击一遍，并断言关键界面状态。
  * 它验证的是「按钮点了真的有反应」，而不是只看接口返回。
  *
  * 依赖：Bun ≥ 1.4（内置 WebView）；需要本机已安装 Chrome/Chromium。
@@ -77,7 +77,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const js = (code) => view.evaluate(code);
 const bodyText = () => js("document.body.innerText");
 
-async function waitFor(condJs, timeoutMs = 12000) {
+async function waitFor(condJs, timeoutMs = 15000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeoutMs) {
     try {
@@ -102,6 +102,15 @@ async function clickText(text, scope = "button, a") {
   })()`);
 }
 
+async function clickSelector(selector) {
+  return await js(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el || el.disabled) return false;
+    el.click();
+    return true;
+  })()`);
+}
+
 /** 给受 v-model 绑定的输入框赋值（必须走原生 setter + input 事件）。 */
 async function setField(selector, value) {
   return await js(`(() => {
@@ -114,7 +123,42 @@ async function setField(selector, value) {
   })()`);
 }
 
+/** 构造一个本地 Markdown 报告文件并赋值给文件输入框。 */
+async function uploadMarkdown(filename, content) {
+  return await js(`(() => {
+    const input = document.querySelector("#upload-file");
+    if (!input) return false;
+    const dt = new DataTransfer();
+    dt.items.add(new File([${JSON.stringify(content)}], ${JSON.stringify(filename)}, { type: "text/markdown" }));
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return input.files.length === 1;
+  })()`);
+}
+
 const contains = async (t) => (await bodyText()).includes(t);
+
+const reportMarkdown = `# 社区花园土壤湿度调查
+
+## 研究目标
+
+了解小区内不同位置土壤湿度的差异。
+
+## 调查方法
+
+在 6 个采样点分别在早晨与傍晚测量，每个点测 3 次。
+
+## 结果
+
+| 采样点 | 早晨湿度 | 傍晚湿度 |
+| --- | --- | --- |
+| 北门花坛 | 38.2 | 31.5 |
+| 中心草坪 | 45.0 | 36.8 |
+
+## 局限
+
+样本点较少，尚未考虑降雨影响。
+`;
 
 try {
   // 1. 首页
@@ -123,76 +167,84 @@ try {
   check("首页展示覆盖范围面板", await contains("已覆盖的场景"));
   const coverageTags = await js(`document.querySelectorAll('.coverage-tags .tag').length`);
   check("覆盖范围标签来自服务端", coverageTags >= 3, `${coverageTags} 个标签`);
+  check("首页已移除旧版填表入口", !(await contains("旧版填表")));
 
-  // 2. 体验演示案例 → 提交页
-  check("点击「体验演示案例」", await clickText("体验演示案例"));
-  check("跳转到提交材料页", await waitFor(`location.pathname === "/submit"`));
-  await waitFor(`document.querySelector("input") && document.querySelector("input").value.length > 0`);
+  // 2. 首页 → 上传材料页
+  check("点击「上传报告，开始学习诊断」", await clickText("上传报告，开始学习诊断"));
+  check("跳转到上传材料页", await waitFor(`location.pathname === "/app"`));
+  check("上传页加载", await waitFor(`document.body.innerText.includes("上传报告材料")`));
+
+  // 3. 上传报告 → 解析证据卡 → 进入对话
+  check("选择 Markdown 报告文件", await uploadMarkdown("soil_report.md", reportMarkdown));
+  check("点击「上传并解析」", await clickText("上传并解析"));
+  check("解析出证据卡", await waitFor(`document.body.innerText.includes("解析出的证据卡")`, 20000));
+  check("显示报告原文预览", await contains("当前报告"));
+  check("点击「确认并进入对话」", await clickText("确认并进入对话"));
+  check("跳转到对话页", await waitFor(`location.pathname.startsWith("/chat/")`, 15000));
+  check("对话页展示首条说明与输入框", await waitFor(`document.body.innerText.includes("首条回复会作为你自己的实验解释")`));
+  check("对话页左侧保留报告与证据卡", (await contains("项目与报告")) && (await contains("当前报告")));
+
+  // 4. 首条回复触发学习诊断
   check(
-    "演示案例已填入表单",
-    (await js(`document.querySelector("input")?.value ?? ""`)).includes("分类模型评价实验"),
+    "填写首条实验解释",
+    await setField(
+      ".chat-composer textarea",
+      "我认为早晨的土壤湿度更高，因为报告表格里北门花坛早晨 38.2、傍晚 31.5，说明早晨湿度更高。",
+    ),
   );
+  check("点击「发送」", await clickSelector(".composer-foot button"));
+  check("出现学习诊断卡", await waitFor(`document.body.innerText.includes("学习诊断")`, 25000));
+  check("诊断包含逐条主张与下一步", (await contains("追问：")) && (await contains("下一步：")));
 
-  // 3. 开始诊断 → 会话页
-  check("点击「开始诊断」", await clickText("开始诊断"));
-  check("跳转到学习诊断步骤", await waitFor(`location.pathname.startsWith("/session/")`, 20000));
-  check("诊断结果可见", await waitFor(`document.body.innerText.includes("逐条主张诊断")`, 20000));
-  check("诊断引用矩阵计算证据", await contains("混淆矩阵计算"));
-
-  // 4. 分层辅导 + 智能体自主决定
-  check("点击「进入分层辅导」", await clickText("进入分层辅导"));
-  check("辅导面板可见", await waitFor(`document.body.innerText.includes("辅导对话")`));
-  // 决策要走 SSE 或单轮请求，等按钮出现再点，避免在「正在核对」时就点空
+  // 5. 三级提示与修正解释
   check(
-    "智能体工作台可见",
-    await waitFor(`[...document.querySelectorAll('button')].some((b) => (b.textContent || "").includes('让智能体决定下一步'))`, 20000),
+    "点击「给我下一级提示（1 级）」",
+    await waitFor(`[...document.querySelectorAll('button')].some((b) => (b.textContent || "").includes("给我下一级提示（1 级）"))`, 15000) &&
+      (await clickText("给我下一级提示（1 级）")),
   );
-  const hintsBefore = await js(`document.querySelectorAll(".chat__item--hint").length`);
-  check("点击「让智能体决定下一步」", await clickText("让智能体决定下一步"));
+  check("出现第 1 级提示卡", await waitFor(`document.body.innerText.includes("第 1 级提示")`, 15000));
   check(
-    "智能体自动给出提示（无需学生点「给我一级提示」）",
-    await waitFor(`document.querySelectorAll(".chat__item--hint").length > ${hintsBefore}`, 15000),
+    "切换到「提交修正解释」",
+    await js(`(() => {
+      const el = [...document.querySelectorAll('.composer-tab')].find((b) => (b.textContent || "").includes("提交修正解释"));
+      if (!el) return false;
+      el.click();
+      return true;
+    })()`),
   );
-  check("界面说明这是系统决定的", await contains("智能体已自动给出"));
-
-  // 5. 提交修正解释
-  check("填写修正解释", await setField("#revision-input", "B 和 C 都被预测为 A，说明模型没有识别出这两个类别，召回率为 0。"));
-  check("点击「提交我的解释」", await clickText("我再想一想 / 提交我的解释"));
-  check("出现修正反馈", await waitFor(`document.body.innerText.includes("有所修正")`, 15000));
+  check(
+    "填写修正解释",
+    await setField(
+      ".chat-composer textarea",
+      "我重新看了报告：早晨测量值整体高于傍晚，例如北门花坛 38.2 高于 31.5，所以我认为早晨湿度更高；但这个结论只基于 6 个采样点。",
+    ),
+  );
+  check("点击「提交修正解释」发送", await clickSelector(".composer-foot button"));
+  check("出现修正反馈卡", await waitFor(`document.body.innerText.includes("修正反馈")`, 15000));
 
   // 6. 迁移测试：作答前没有参考答案
   check("点击「进入迁移测试」", await clickText("进入迁移测试"));
-  check("迁移题与评分维度可见", await waitFor(`document.body.innerText.includes("评分维度（作答前可见）")`, 15000));
-  check("作答前不显示参考答案", !(await contains("查看参考答案")));
-
-  check(
-    "填写迁移题答案",
-    await setField(
-      "#transfer-answer",
-      "正样本只占很小比例，全判为阴性也能有很高的准确率；主指标应看召回率，并用精确率控制误报，结合混淆矩阵权衡两类错误的代价后调整阈值。",
-    ),
-  );
+  check("迁移题卡可见", await waitFor(`document.body.innerText.includes("迁移测试 ·")`, 20000));
+  check("作答前不显示参考答案", !(await contains("参考答案与要点")));
+  check("填写迁移题答案", await setField(".transfer-answer textarea", "我会重新核对样本量与测量条件，并说明这个结论只在当前调查范围内成立。"));
   check("点击「提交答案」", await clickText("提交答案"));
-  check("出现评分结果", await waitFor(`document.body.innerText.includes("评分结果")`, 20000));
-  check("作答后才出现「查看参考答案」", await waitFor(`document.body.innerText.includes("查看参考答案")`, 10000));
+  check("出现迁移评分卡", await waitFor(`document.body.innerText.includes("迁移评分")`, 20000));
+  check("作答后出现参考答案", await waitFor(`document.body.innerText.includes("参考答案与要点")`, 10000));
 
-  // 7. 完成学习 → 学习反馈
+  // 7. 完成学习 → 学习摘要
   check("点击「完成本次学习」", await clickText("完成本次学习"));
-  check("学习反馈页出现", await waitFor(`document.body.innerText.includes("建议教师关注")`, 20000));
-  check("反馈含学习目标与关键证据", (await contains("本次学习目标")) && (await contains("关键证据")));
+  check("出现学习反馈卡", await waitFor(`document.body.innerText.includes("学习反馈") && document.body.innerText.includes("导出 Markdown")`, 20000));
 
-  // 8. 学习记录：本次流程新建的记录应出现在列表中，然后通过确认框删除它
+  // 8. 学习记录：新记录出现在列表，并通过确认框删除一条
   await view.navigate(`${base}/records`);
   check(
     "学习记录页加载",
     await waitFor(`document.body.innerText.includes("记录保存说明") || document.body.innerText.includes("还没有学习记录")`),
   );
-  // 列表是异步拉取的，必须等行渲染出来再计数，否则会误判为空
-  check("本次流程的记录出现在列表", await waitFor(`document.querySelectorAll("table tbody tr").length > 0`, 12000));
+  check("本次流程的记录出现在列表", await waitFor(`document.querySelectorAll("table tbody tr").length > 0`, 15000));
   const rowsBefore = await js(`document.querySelectorAll("table tbody tr").length`);
   check("记录列表有数据", rowsBefore > 0, `${rowsBefore} 条`);
   check("点击「删除」", await clickText("删除"));
-  // 删除确认改用可访问的对话框（Reka UI Dialog），需要在对话框里再点一次「删除」。
   check("弹出删除确认框", await waitFor(`!!document.querySelector('[role="dialog"]')`, 8000));
   await js(`(() => {
     const dialog = document.querySelector('[role="dialog"]');
