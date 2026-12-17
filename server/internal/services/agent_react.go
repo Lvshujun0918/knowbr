@@ -188,7 +188,9 @@ func reactToolsWithBudget(in AgentInput, candidates []string, onEvent func(Agent
 	mem := BuildAgentMemory(in.History)
 	attachSimilarCases(mem, in.Diagnosis, in.History)
 	env := newToolEnv(in, candidates, mem)
-	env.MaxResultRunes = maxResultRunes
+	if maxResultRunes > 0 {
+		env.MaxResultRunes = maxResultRunes
+	}
 	registered := AllTools()
 	tools := make([]tool.BaseTool, 0, len(registered))
 	for _, inner := range registered {

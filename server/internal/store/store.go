@@ -60,6 +60,23 @@ func (s *Store) Get(id string) (*models.Session, error) {
 	return &m, nil
 }
 
+// ListRecent 按创建时间倒序返回最近的学习记录，并可在 SQL 层排除指定会话。
+// 智能体历史查询使用它，避免先取一批再在内存里过滤导致实际可用条数变少。
+func (s *Store) ListRecent(limit int, excludeID string) ([]models.Session, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	q := s.db.Order("created_at DESC").Limit(limit)
+	if excludeID != "" {
+		q = q.Where("id <> ?", excludeID)
+	}
+	var list []models.Session
+	if err := q.Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
 // List 按创建时间倒序返回最近的学习记录。
 func (s *Store) List(limit int) ([]models.Session, error) {
 	if limit <= 0 || limit > 500 {

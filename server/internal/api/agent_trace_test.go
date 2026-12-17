@@ -237,3 +237,19 @@ func TestAgentStreamEmitsV2EventsAndOptionalExecution(t *testing.T) {
 		t.Errorf("应记录两次流式决策，实际 %d", got)
 	}
 }
+
+// 智能体读取历史时遵守配置条数上限，且在 SQL 层排除当前会话。
+func TestAgentHistoryHonorsConfiguredLimit(t *testing.T) {
+	t.Setenv("ZXQ_AGENT_HISTORY_LIMIT", "2")
+	h := newTestHandler(t, filepath.Join(t.TempDir(), "agent-history-limit.db"))
+	ids := make([]string, 0, 3)
+	for i := 0; i < 3; i++ {
+		_, body := do(t, h, http.MethodPost, "/api/sessions", demoSubmission(t, "case-imbalance"))
+		ids = append(ids, digStr(t, body, "session", "id"))
+	}
+	lastID := ids[len(ids)-1]
+	_, got := do(t, h, http.MethodGet, "/api/sessions/"+lastID+"/agent", nil)
+	if lookedAt := digNum(t, got, "agent", "memory", "lookedAt"); lookedAt != 2 {
+		t.Errorf("历史条数应受配置上限约束且排除当前会话，期望 2 实际 %v", lookedAt)
+	}
+}

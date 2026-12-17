@@ -44,19 +44,11 @@ func (s *Server) agentInput(sess *models.Session) services.AgentInput {
 
 // agentHistory 返回除当前会话以外的本机历史记录（智能体的长期记忆来源），条数受配置上限约束。
 func (s *Server) agentHistory(excludeID string) []models.Session {
-	limit := s.agent.HistoryLimit()
-	list, err := s.store.List(limit)
+	list, err := s.store.ListRecent(s.agent.HistoryLimit(), excludeID)
 	if err != nil {
 		return nil
 	}
-	out := make([]models.Session, 0, len(list))
-	for i := range list {
-		if list[i].ID == excludeID {
-			continue
-		}
-		out = append(out, list[i])
-	}
-	return out
+	return list
 }
 
 // runAgentDecision 是全部接口、SSE 与自动推进共用的唯一决策入口。

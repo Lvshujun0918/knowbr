@@ -108,7 +108,10 @@ func init() {
 
 // newToolEnv 构造一次决策内共享只读上下文的工具环境。
 func newToolEnv(in AgentInput, candidates []string, memory *AgentMemory) ToolEnv {
-	return ToolEnv{Input: in, Candidates: candidates, Memory: memory}
+	return ToolEnv{
+		Input: in, Candidates: candidates, Memory: memory,
+		MaxResultRunes: defaultToolResultRunes,
+	}
 }
 
 // executeToolCall 执行一个已注册工具，记录耗时并回调事件；规则轨迹与 ReAct 都走这里。
