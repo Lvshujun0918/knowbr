@@ -1,8 +1,22 @@
 @import "tailwindcss";
+@import "@nuxt/ui";
 
-/* Tailwind 只负责工具类与设计令牌的映射；
-   具体观感仍由 tokens.css 的变量与 components.css 的语义类决定。
-   这样工具类里能直接写 bg-surface / text-ink-2 / border-line 等名字。 */
+/* 自定义品牌色：克制的学术蓝，按 Nuxt UI 要求补齐 50–950 色阶。 */
+@theme static {
+  --color-brand-50: #f3f7fc;
+  --color-brand-100: #e5eef9;
+  --color-brand-200: #c8dcef;
+  --color-brand-300: #9dc0df;
+  --color-brand-400: #6b9bcb;
+  --color-brand-500: #0f4c9c;
+  --color-brand-600: #0c4084;
+  --color-brand-700: #0a356e;
+  --color-brand-800: #082b59;
+  --color-brand-900: #062246;
+  --color-brand-950: #03142b;
+}
+
+/* 项目语义令牌映射，供自定义组件类里的 bg-surface / text-ink-2 等工具类使用。 */
 @theme inline {
   --color-paper: var(--c-paper);
   --color-surface: var(--c-surface);
@@ -17,8 +31,11 @@
   --color-primary-strong: var(--c-primary-strong);
   --color-primary-soft: var(--c-primary-soft);
   --color-primary-line: var(--c-primary-line);
+  --color-accent: var(--c-accent);
+  --color-accent-soft: var(--c-accent-soft);
   --color-copper: var(--c-copper);
   --color-copper-soft: var(--c-copper-soft);
+  --color-gold: var(--c-gold);
   --color-info: var(--c-info);
   --color-success: var(--c-success);
   --color-warning: var(--c-warning);
@@ -28,4 +45,5 @@
   --radius-sm: var(--r-sm);
   --radius-md: var(--r-md);
   --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
 }

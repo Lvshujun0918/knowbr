@@ -12,7 +12,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <UApp>
+    <div class="app-shell">
     <a class="skip-link" href="#main">跳到主要内容</a>
     <header class="app-header">
       <div class="app-header__inner">
@@ -37,11 +38,12 @@ onMounted(() => {
     <main class="app-main" id="main">
       <RouterView />
     </main>
-    <footer class="app-footer">
-      <div class="app-footer__inner">
-        <span>知行桥 · 《人工智能基础（A）》教学演示系统</span>
-        <span v-if="appState.meta" class="app-footer__storage">{{ appState.meta.storage.location }}</span>
-      </div>
-    </footer>
-  </div>
+      <footer class="app-footer">
+        <div class="app-footer__inner">
+          <span>知行桥 · 《人工智能基础（A）》教学演示系统</span>
+          <span v-if="appState.meta" class="app-footer__storage">{{ appState.meta.storage.location }}</span>
+        </div>
+      </footer>
+    </div>
+  </UApp>
 </template>

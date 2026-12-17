@@ -5,11 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build",
+    "build": "vite build && vue-tsc --noEmit",
     "test": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@nuxt/ui": "4.13.3",
     "clsx": "^2.1.1",
     "reka-ui": "^2.11.0",
     "tailwind-merge": "^3.7.1",

@@ -1,5 +1,7 @@
 node_modules/
 dist/
+web/auto-imports.d.ts
+web/components.d.ts
 *.db
 *.db-shm
 *.db-wal
