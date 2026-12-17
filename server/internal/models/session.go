@@ -262,6 +262,7 @@ type RecordDTO struct {
 	ModeLabel           string             `json:"modeLabel"`
 	LLMUsed             bool               `json:"llmUsed"`
 	IsDemo              bool               `json:"isDemo"`
+	MaterialID          string             `json:"materialId,omitempty"`
 	MainIssue           string             `json:"mainIssue"`
 	Categories          []string           `json:"categories"`
 	CategoryLabels      []string           `json:"categoryLabels"`

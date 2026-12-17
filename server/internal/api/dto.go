@@ -143,6 +143,7 @@ func (s *Server) recordDTO(sess *models.Session) models.RecordDTO {
 		ModeLabel:           label,
 		LLMUsed:             sess.LLMUsed,
 		IsDemo:              sess.IsDemo,
+		MaterialID:          sess.MaterialID,
 		MainIssue:           sess.MainIssue,
 		Categories:          cats,
 		CategoryLabels:      labels,

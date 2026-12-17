@@ -618,6 +618,7 @@ export interface RecordDTO {
   modeLabel: string
   llmUsed: boolean
   isDemo: boolean
+  materialId?: string
   mainIssue: string
   categories: string[]
   categoryLabels: string[]

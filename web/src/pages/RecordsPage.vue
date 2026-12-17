@@ -62,6 +62,11 @@ function askClear(): void {
   pending.value = { kind: 'clear' }
 }
 
+/** 从上传报告进入对话的记录回到对话页；旧的手动填表记录仍进五步会话页。 */
+function recordLink(record: RecordDTO): string {
+  return record.materialId ? `/chat/${record.id}` : `/session/${record.id}`
+}
+
 async function runConfirm(): Promise<void> {
   const p = pending.value
   if (!p) return
@@ -155,7 +160,7 @@ onMounted(load)
           <tbody>
             <tr v-for="r in records" :key="r.id">
               <td>
-                <RouterLink :to="`/session/${r.id}`" class="record-title">{{ r.title }}</RouterLink>
+                <RouterLink :to="recordLink(r)" class="record-title">{{ r.title }}</RouterLink>
                 <div class="tag-row">
                   <span v-if="r.isDemo" class="tag tag--demo">模拟案例</span>
                   <span v-if="r.teacherIntervention" class="tag tag--danger">建议教师介入</span>
@@ -172,7 +177,7 @@ onMounted(load)
               </td>
               <td class="table__nowrap">{{ transferScoreText(r.transferScore, r.transferMaxScore) }}</td>
               <td class="table__nowrap">
-                <RouterLink :to="`/session/${r.id}`" class="btn btn--ghost btn--sm">查看详情</RouterLink>
+                <RouterLink :to="recordLink(r)" class="btn btn--ghost btn--sm">查看详情</RouterLink>
                 <button type="button" class="btn btn--danger-ghost btn--sm" :disabled="deletingId === r.id" @click="askRemove(r)">
                   {{ deletingId === r.id ? '删除中…' : '删除' }}
                 </button>
