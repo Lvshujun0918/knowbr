@@ -24,13 +24,21 @@
   "productName": "知行桥 · 人工智能基础课程教学衔接智能体",
   "tagline": "先看学生提交的实验材料找问题，逐级给提示，再用一道新情境题看是否真的弄懂。",
   "course": "《人工智能基础（A）》",
-  "focus": "本期只做《人工智能基础（A）》的机器学习实验：分类指标、模型结构、训练稳定性、环境排障、回归、聚类和数据预处理。其余课程模块尚未覆盖。",
+  "focus": "本期只做《人工智能基础（A）》的机器学习实验：分类指标、模型结构、训练稳定性、环境排障、回归、聚类、数据预处理、评估协议、过拟合与泛化、降维与特征提取、序列与文本建模。其余课程模块尚未覆盖。",
   "mode": { "code": "rule|llm", "label": "规则模板模式", "notice": "……", "llmConfigured": false, "llmModel": "" },
   "steps": [ {"key":"submit","title":"提交材料"}, {"key":"diagnosis","title":"学习诊断"}, {"key":"tutoring","title":"分层辅导"}, {"key":"transfer","title":"迁移测试"}, {"key":"report","title":"学习反馈"} ],
   "categories": [ {"code":"environment|concept|design|metric_selection|interpretation|boundary|insufficient","label":"中文名"} ],
-  "archetypes": [ {"code":"E0..E5","name":"…","knowledgePoint":"…","categories":[{"code","label"}],"keywords":["…"],"teacherCondition":"…","direct":false} ],
+  "archetypes": [ {"code":"E0..E24","name":"…","knowledgePoint":"…","categories":[{"code","label"}],"keywords":["…"],"teacherCondition":"…","direct":false} ],
   "honesty": ["…五条诚实声明…"],
-  "storage": {"location":"服务端 SQLite（默认 data/knowbr.db）","note":"…"}
+  "storage": {"location":"服务端 SQLite（默认 data/knowbr.db）","note":"…"},
+  "agent": {
+    "eventVersion": 2,
+    "actions": [{"code":"give_hint","label":"…","title":"…","permission":"read|suggest|write","executable":true,"autoCanAct":true,"order":2}],
+    "engines": [{"name":"eino-react","label":"eino ReAct"},{"name":"single-shot","label":"单轮决策"},{"name":"rule","label":"规则策略"}],
+    "tools": [{"name":"memory_search","purpose":"…","desc":"…","permission":"read","params":[{"name":"query","desc":"…","type":"string","required":false}]}],
+    "capabilities": [{"name":"agent.single_shot","promptId":"decision_single_shot","promptVersion":"v1"}],
+    "config": {"engineOrder":["eino-react","single-shot","rule"],"maxSteps":5,"toolResultMaxRunes":800,"historyLimit":100,"runHistoryLimit":500}
+  }
 }
 ```
 
@@ -100,7 +108,7 @@
 **Diagnosis**
 ```json
 {
-  "taskType": "classification_metrics|model_architecture|training_stability|code_environment|regression_metrics|clustering_metrics|data_preparation|generic",
+  "taskType": "classification_metrics|model_architecture|training_stability|code_environment|regression_metrics|clustering_metrics|data_preparation|evaluation_protocol|optimization_generalization|dimensionality_reduction|sequence_modeling|generic",
   "taskTypeLabel": "训练稳定性与优化",
   "taskFocus": ["本任务优先讨论的知识点"],
   "taskOffTopic": ["本任务不应要求的其它任务知识点"],
@@ -151,7 +159,8 @@ RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeL
 
 ### 智能体决策
 
-- `GET /api/sessions/:id/agent` → `{ ok:true, agent: AgentStep }`（只读，不产生任何副作用）
+- `GET /api/sessions/:id/agent` → `{ ok:true, agent: AgentStep }`（只预览决策；会写入一条运行记录，不改变会话状态）
+- `GET /api/sessions/:id/agent/runs?limit=20` → `{ ok:true, runs: AgentRun[] }`（该会话最近决策运行记录，limit 上限 100）
 - `POST /api/sessions/:id/agent/step` → 先决策再执行可执行的动作：
   `{ ok:true, agent: AgentStep, executed:true|false, executedNote:"中文说明", hint?:Hint, hints?:[...], hintState?:{...}, session: Session }`
 
@@ -176,7 +185,9 @@ RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeL
 - `agent.decidedBy`：`llm` 表示模型在允许动作集合里选择（先经 eino ReAct 调用只读工具核对），`rule` 表示规则决策；允许集合由 `PermittedActions` 给出，硬约束不开放选择。
 `agent.memory.similar`：`[{id,title,mainIssue,similarity}]`，按文本相似度召回的历史记录（最多 3 条，相似度 ≥0.3）。
 `agent.modelTools`：ReAct 本次真实调用过的只读工具列表 `[{name, purpose, result, durationMs}]`，没有经过 ReAct 时该字段省略。
-`agent.engine`：决策链路，`eino-react` / `single-shot` / `rule`；`agent.durationMs` 是本次决策耗时。
+`agent.engine`：决策链路，`eino-react` / `single-shot` / `rule`；`agent.engineLabel` 是注册表给出的中文名；`agent.durationMs` 是本次决策耗时；`agent.traceId` 是本次运行追踪号。
+
+**AgentRun**：`{ id, sessionId, createdAt, traceId, engine, engineLabel, decidedBy, action, actionLabel, fallbacks:[{from,to,reason}], fallbackReason?, durationMs, promptTokens, completionTokens, totalTokens, toolCalls?:[{name,purpose,result,durationMs}], decision?:AgentStep, actionExecuted, actionNote?, promptId?, promptVersion? }`。每次决策（含 `GET /agent`、`POST /agent/step`、SSE 与修正后自动推进）都会落库，删除会话或清空记录时一并清理。
 
 `give_hint` 时 `POST /agent/step` 会按 `suggestHintLevel` **自动**生成提示（`requestedByStudent=false`）；`escalate` 时写入教师介入标记，重复调用不重复记录；其余动作不改变会话状态，仅返回决策。
 - `tools` 是真实执行的工具轨迹（证据完备性、混淆矩阵指标、提示与修正进度、本机历史查询），不是装饰性文案；未提交矩阵时指标工具明确返回“未计算”。
@@ -222,15 +233,20 @@ RecordDTO：`{ id, title, createdAt, updatedAt, status, statusLabel, mode, modeL
 `rubric` 与 `disclaimer` 在作答前也要展示；`referenceAnswer`/`expectedPoints` 只能在作答后出现；`source` 必须与 `generationNote` 一起展示，避免把模板组合说成开放式动态生成。
 
 ### GET /api/sessions/:id/agent/stream
-SSE 流：`text/event-stream`，事件依次为
+SSE 流：`text/event-stream`，协议版本 2（保留旧事件名）：
 
-- `started`：`{decidedBy, engine}`，规则引擎先给出基线决策
-- `status`：`{message}`，提示正在核对材料或降级
-- `thinking` / `tool_start` / `tool_end`：ReAct 过程；`tool_end` 带 `{name,result,durationMs}`
-- `decision`：完整的 AgentStep（与 `GET /api/sessions/:id/agent` 返回一致）
-- `done`：`{engine, durationMs}`
+- `run_start`：`{version:2, engine, engineLabel, decidedBy}`；同时发送兼容事件 `started`
+- `thinking`：`{message}`
+- `tool_start`：`{name, purpose, permission, message, args}`（`args` 是模型传入的工具参数 JSON）
+- `tool_end`：`{name, purpose, permission, result, durationMs}`
+- `fallback`：`{from, to, reason}`（保留 `name/result/message` 兼容字段）
+- `decision`：完整 AgentStep（与 `GET /agent` 一致，含 `traceId` 与 `engineLabel`）
+- `action_executed`：`{executed, note, action, actionLabel, hint?, hints?, hintState?, session?}`；默认预览流返回 `skipped:true` 且不执行动作
+- `usage`：`{promptTokens, completionTokens, totalTokens, traceId, promptId?, promptVersion?}`
+- `run_end`：`{engine, engineLabel, durationMs, traceId, fallbacks, actionExecuted, usage}`
+- `done`：`{engine, engineLabel, durationMs, traceId}`（兼容旧客户端）
 
-流只做决策，不写库；要执行动作仍调用 `POST /agent/step`。SSE 不可用时前端退回 `GET /agent`。
+默认流只预览决策并写入运行记录；`?execute=1` 时在决策后通过 Executor 注册表执行动作并推送 `action_executed`，会话状态随事件返回。SSE 不可用时前端退回 `GET /agent`。
 
 ### GET /api/sessions/:id/summary
 `{ ok, summary: Summary, markdown: "Markdown 文本", teacherSummary: "文本" }`
@@ -243,7 +259,7 @@ SSE 流：`text/event-stream`，事件依次为
 返回 `text/markdown` 或 `text/plain`（前端可用 `?download=1` 直接触发下载，或取文本后自行复制）。
 
 ### GET /api/teacher/overview
-`{ ok, records:[{record:RecordDTO, mainIssue, hintLevels[], summary, intervention}], commonIssues:[{code,label,count,recordIds[]}], byTaskType:[TeacherTaskStat], transferChecks:[TransferCheck], reviewOptions:[{code,label}], note, counts:{total,real,demo} }`
+`{ ok, records:[{record:RecordDTO, mainIssue, hintLevels[], summary, intervention, lastRun?:AgentRun|null}], commonIssues:[{code,label,count,recordIds[]}], byTaskType:[TeacherTaskStat], transferChecks:[TransferCheck], agentQuality:{totalRuns, fallbackRuns, fallbackRate, avgDurationMs, promptTokens, completionTokens, totalTokens, byEngine:{[engine]:count}, recentFallbacks:[{sessionId,traceId,engine,engineLabel,action,actionLabel,reason,createdAt}]}, reviewOptions:[{code,label}], note, counts:{total,real,demo} }`
 
 **TransferCheck**：`{ recordId, title, taskType, taskTypeLabel, familyLabel, source, sourceLabel, selectionReason, dedupNote, similarityMax, threshold, duplicate, answered }`。
 `duplicate` 表示相似度达到阈值（当前 0.45），教师应复查该题是否与示例或历史题目过近；没有生成过迁移题的记录不出现在列表里。
