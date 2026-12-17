@@ -30,8 +30,6 @@ type Server struct {
 	store       *store.Store
 	llm         *services.LLMClient
 	llmModel    string
-	agent       *services.AgentRuntime
-	executors   map[string]services.Executor
 	webDist     string
 	version     string
 	startedAt   time.Time
@@ -52,19 +50,16 @@ func NewServer(st *store.Store, cfg Config, llm *services.LLMClient) *Server {
 	if materialDir == "" {
 		materialDir = "data/materials"
 	}
-	s := &Server{
+	return &Server{
 		store:       st,
 		llm:         llm,
 		llmModel:    model,
-		agent:       services.NewAgentRuntime(llm, services.LoadAgentConfig()),
 		webDist:     cfg.WebDist,
 		version:     cfg.Version,
 		startedAt:   time.Now(),
 		materialDir: materialDir,
 		mineru:      services.NewMinerUClient(services.LoadMinerUConfig()),
 	}
-	s.registerDefaultExecutors()
-	return s
 }
 
 // Router 组装全部路由。
@@ -79,31 +74,17 @@ func (s *Server) Router() *gin.Engine {
 	{
 		apiGroup.GET("/health", s.Health)
 		apiGroup.GET("/meta", s.Meta)
-		apiGroup.GET("/demo-cases", s.DemoCases)
-		apiGroup.POST("/metrics/compute", s.ComputeMetricsEndpoint)
+		apiGroup.POST("/demo/materials", s.CreateDemoMaterial)
+		apiGroup.GET("/demo/report.pdf", s.DemoReportPDF)
 		apiGroup.POST("/materials", s.CreateMaterial)
 		apiGroup.GET("/materials/:id", s.GetMaterial)
 		apiGroup.POST("/materials/:id/sessions", s.CreateSessionFromMaterial)
 		apiGroup.GET("/sessions", s.ListSessions)
-		apiGroup.POST("/sessions", s.CreateSession)
 		apiGroup.DELETE("/sessions", s.ClearSessions)
-		apiGroup.GET("/sessions/:id", s.GetSession)
 		apiGroup.DELETE("/sessions/:id", s.DeleteSession)
 		apiGroup.GET("/sessions/:id/chat", s.GetChat)
 		apiGroup.POST("/sessions/:id/chat", s.PostChat)
 		apiGroup.POST("/sessions/:id/chat/action", s.PostChatAction)
-		apiGroup.POST("/sessions/:id/hints", s.AddHint)
-		apiGroup.GET("/sessions/:id/agent", s.GetAgentDecision)
-		apiGroup.GET("/sessions/:id/agent/runs", s.AgentRuns)
-		apiGroup.GET("/sessions/:id/agent/stream", s.AgentStream)
-		apiGroup.POST("/sessions/:id/agent/step", s.AgentStepEndpoint)
-		apiGroup.POST("/sessions/:id/revisions", s.AddRevision)
-		apiGroup.POST("/sessions/:id/ask", s.AddAsk)
-		apiGroup.POST("/sessions/:id/transfer/question", s.TransferQuestion)
-		apiGroup.POST("/sessions/:id/transfer/answer", s.TransferAnswer)
-		apiGroup.POST("/sessions/:id/transfer/reference", s.TransferReference)
-		apiGroup.POST("/sessions/:id/transfer/complete", s.TransferComplete)
-		apiGroup.GET("/sessions/:id/summary", s.GetSummary)
 		apiGroup.GET("/sessions/:id/export", s.ExportSummary)
 		apiGroup.GET("/teacher/overview", s.TeacherOverview)
 		apiGroup.POST("/teacher/records/:id/review", s.SaveTeacherReview)
@@ -150,9 +131,11 @@ func (s *Server) mountStatic(r *gin.Engine) {
 		return
 	}
 	r.Static("/assets", filepath.Join(s.webDist, "assets"))
-	favicon := filepath.Join(s.webDist, "favicon.ico")
-	if _, err := os.Stat(favicon); err == nil {
-		r.StaticFile("/favicon.ico", favicon)
+	for _, name := range []string{"favicon.svg", "favicon.ico"} {
+		favicon := filepath.Join(s.webDist, name)
+		if _, err := os.Stat(favicon); err == nil {
+			r.StaticFile("/"+name, favicon)
+		}
 	}
 	r.NoRoute(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api") {
@@ -219,7 +202,7 @@ func (s *Server) Meta(c *gin.Context) {
 	}
 	agentTools := services.AllToolSpecs()
 	agentCapabilities := services.CapabilityInfos()
-	agentCfg := s.agent.Config()
+	agentCfg := services.LoadAgentConfig()
 	agentMeta := gin.H{
 		"eventVersion": 2,
 		"actions":      agentActions,
@@ -254,11 +237,11 @@ func (s *Server) Meta(c *gin.Context) {
 			"taskTypes":     covered,
 			"taskTypeCount": len(covered),
 			"ruleCount":     len(content.Archetypes),
-			"caseCount":     len(content.DemoCases),
+			"caseCount":     1,
 			"note":          "这里的覆盖范围只算内置规则库已经实现的场景：诊断、三级提示、迁移题和修正反馈都限定在对应任务类型内。没有实现的课程模块不会被算进来。",
 		},
 		"honesty": []string{
-			"指标和类别都由程序算出来，学生输入与模拟案例数据在界面上分开标注。",
+			"指标和类别都由程序算出来，学生输入与演示报告数据在界面上分开标注。",
 			"系统不会假装跑过学生的代码，也不会补出学生没提供的实验结果。",
 			"没有配置大模型 API Key 时，全部功能由内置规则完成。",
 			"迁移题得分只是规则化反馈，不能当考试成绩，也不能当学习成效测量。",
@@ -267,11 +250,6 @@ func (s *Server) Meta(c *gin.Context) {
 		"storage": gin.H{"location": "服务端 SQLite（默认 data/knowbr.db）", "note": "记录只用于演示和教学回顾，随时可以删除。"},
 		"agent":   agentMeta,
 	})
-}
-
-// DemoCases 处理 GET /api/demo-cases。
-func (s *Server) DemoCases(c *gin.Context) {
-	c.JSON(200, gin.H{"ok": true, "cases": content.DemoCases, "notice": content.DemoDataNotice})
 }
 
 // TeacherOverview 处理 GET /api/teacher/overview。
@@ -306,7 +284,7 @@ func (s *Server) TeacherOverview(c *gin.Context) {
 	real, demo := countDemo(list)
 	note := "下面的数字只来自本机保存的学习记录，不是真实班级统计，也不是学业成绩统计。"
 	if demo > 0 {
-		note = note + " 其中 " + itoa(demo) + " 条是预置模拟案例，只用于演示。"
+		note = note + " 其中 " + itoa(demo) + " 条是演示报告记录（内置演示或历史演示案例），只用于演示。"
 	}
 	c.JSON(200, gin.H{
 		"ok":             true,

@@ -62,6 +62,7 @@ func materialDTO(m *models.Material) models.MaterialDTO {
 		Status:      m.Status,
 		Error:       m.Error,
 		ParseSource: m.ParseSource,
+		IsDemo:      m.IsDemo,
 		Markdown:    m.Markdown,
 	}
 	if strings.TrimSpace(m.EvidenceJSON) != "" {
@@ -313,13 +314,18 @@ func (s *Server) newSessionFromMaterial(m *models.Material) (*models.Session, er
 	}
 	diag := services.Diagnose(input)
 	now := time.Now().UTC()
+	mode := ModeRule
+	if m.IsDemo {
+		mode = ModeDemo
+	}
 	sess := &models.Session{
 		ID:                        uuid.NewString(),
 		CreatedAt:                 now,
 		UpdatedAt:                 now,
 		Status:                    models.StatusDiagnosed,
-		Mode:                      ModeRule,
+		Mode:                      mode,
 		LLMUsed:                   false,
+		IsDemo:                    m.IsDemo,
 		MaterialID:                m.ID,
 		ExperimentTitle:           sub.ExperimentTitle,
 		ExperimentGoal:            sub.ExperimentGoal,

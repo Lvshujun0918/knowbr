@@ -119,7 +119,7 @@ func TestUploadMaterialCreatesEvidenceAndSession(t *testing.T) {
 	if dig(created, "session", "diagnosis", "taskType") != "generic" {
 		t.Errorf("通用项目诊断任务类型应为 generic：%v", dig(created, "session", "diagnosis", "taskType"))
 	}
-	if rec, got := do(t, h, http.MethodGet, "/api/sessions/"+sessionID, nil); rec.Code != http.StatusOK || dig(got, "session", "material", "evidence") == nil {
+	if rec, got := do(t, h, http.MethodGet, "/api/sessions/"+sessionID+"/chat", nil); rec.Code != http.StatusOK || dig(got, "session", "material", "evidence") == nil {
 		t.Errorf("读取会话详情应带材料证据：%d %s", rec.Code, rec.Body.String())
 	}
 }

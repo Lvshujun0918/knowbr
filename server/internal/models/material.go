@@ -26,6 +26,7 @@ type Material struct {
 	Status       string `gorm:"size:20;index" json:"status"`
 	Error        string `gorm:"type:text" json:"error"`
 	ParseSource  string `gorm:"size:40" json:"parseSource"`
+	IsDemo       bool   `json:"isDemo"`
 	FilePath     string `gorm:"size:500" json:"-"`
 	Markdown     string `gorm:"type:text" json:"markdown"`
 	EvidenceJSON string `gorm:"type:text" json:"-"`
@@ -45,6 +46,7 @@ type MaterialDTO struct {
 	Status      string          `json:"status"`
 	Error       string          `json:"error,omitempty"`
 	ParseSource string          `json:"parseSource"`
+	IsDemo      bool            `json:"isDemo"`
 	Markdown    string          `json:"markdown"`
 	Evidence    json.RawMessage `json:"evidence,omitempty"`
 	SessionID   string          `json:"sessionId,omitempty"`

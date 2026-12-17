@@ -88,7 +88,7 @@ func (s *Server) sessionDTO(sess *models.Session) models.SessionDTO {
 		TeacherReview:  teacherReviewView(sess),
 	}
 	if sess.IsDemo {
-		dto.DataNotice = demoNotice(sess.DemoCaseID)
+		dto.DataNotice = s.demoDataNotice(sess)
 	}
 	if sess.MaterialID != "" {
 		if mat, err := s.store.GetMaterial(sess.MaterialID); err == nil {
@@ -174,10 +174,3 @@ func csvToList(csv string) []string {
 }
 
 func categoryLabel(code string) string { return content.CategoryLabel(code) }
-
-func demoNotice(caseID string) string {
-	if c, ok := content.DemoCaseByID(caseID); ok {
-		return c.DataNotice
-	}
-	return "本记录来自预置演示案例，数据为人工构造的教学演示数据。"
-}

@@ -25,7 +25,7 @@ func newTestHandlerWithHEAD(t *testing.T) http.Handler {
 // 健康检查与 CDN 探测常用 HEAD，不能被当成「接口不存在」。
 func TestHeadReusesGetRoutes(t *testing.T) {
 	h := newTestHandlerWithHEAD(t)
-	for _, path := range []string{"/api/health", "/api/meta", "/api/demo-cases"} {
+	for _, path := range []string{"/api/health", "/api/meta", "/api/demo/report.pdf"} {
 		req := httptest.NewRequest(http.MethodHead, path, nil)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)

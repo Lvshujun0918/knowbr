@@ -64,7 +64,7 @@ func modeInfo(mode string, llmUsed bool, fallback, model string, configured bool
 	case ModeLLM:
 		return "大模型模式", "这次诊断的自然语言由大模型（" + model + "）组织。诊断类别、指标数值和评分来自规则引擎与程序计算，模型没有改动它们。"
 	case ModeDemo:
-		return "演示模式（规则引擎）", "当前用预置模拟案例和内置规则引擎运行。" + suffix
+		return "演示模式（内置 PDF）", "当前使用系统内置演示 PDF（浙大人机 A Lab5 实验报告）与内置规则引擎运行，仅用于演示解析、证据卡与对话流程。" + suffix
 	default:
 		return "规则模板模式", "当前是规则模板模式：材料检查、诊断、分层提示和迁移评分都由内置规则生成。" + suffix
 	}
