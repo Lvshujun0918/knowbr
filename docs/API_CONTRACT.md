@@ -8,7 +8,7 @@
 { "ok": false, "error": { "code": "MATERIAL_NOT_FOUND", "field": "id", "message": "中文可读提示", "detail": "" } }
 ```
 
-数组字段在为空时返回 `[]`，可选对象未产生时整个字段省略。接口只保留对话式学习流程：旧版 `POST /api/sessions`、`/api/demo-cases`、`/api/metrics/compute`、`/hints`、`/revisions`、`/ask`、`/transfer/*` 与 `/agent/*` 已移除。
+数组字段在为空时返回 `[]`，可选对象未产生时整个字段省略。接口只保留对话式学习流程：旧版 `POST /api/sessions`、`/api/demo-cases`、`/api/metrics/compute`、`/hints`、`/revisions`、`/ask`、`/transfer/*` 与大部分 `/agent/*` 已移除；保留 `GET /api/sessions/:id/agent/runs` 用于回放决策运行。
 
 ## 1. 元信息
 
@@ -36,7 +36,7 @@
 }
 ```
 
-`agent` 字段保留内部服务元数据，供评测脚本与兼容读取使用；对话流程的动作入口统一为第 4 节的 `POST /api/sessions/:id/chat/action`。
+`agent` 字段暴露内部服务元数据（动作、引擎、工具与配置）。对话流程的每次交互都会经过智能体决策并写入 `agent_runs`，统一动作入口为第 4 节的 `POST /api/sessions/:id/chat/action`，决策运行可用 `GET /api/sessions/:id/agent/runs` 回放。
 
 ## 2. 演示模式
 
@@ -101,7 +101,7 @@
 返回对话工作台数据：`{ ok: true, session: Session, messages: ChatMessage[] }`。
 
 ### POST /api/sessions/:id/chat
-请求：`{ "message": "学生解释或提问" }`。第一条学生消息会记录为 `experiment.studentInitialExplanation` 并触发诊断卡片；之后的消息作为本次实验范围内的提问处理。返回同 `GET /chat` 的结构并追加消息。
+请求：`{ "message": "学生解释或提问" }`。第一条学生消息会记录为 `experiment.studentInitialExplanation` 并触发诊断卡片；之后的消息作为本次实验范围内的提问处理。服务端在处理完本轮消息后运行智能体决策并记录一条运行（`actionExecuted=false` 的建议下一步），返回同 `GET /chat` 的结构并追加消息与 `agent` 字段。
 
 ### POST /api/sessions/:id/chat/action
 请求：`{ "action": "hint|revision|transfer|transfer_answer|complete", ... }`
@@ -114,7 +114,12 @@
 | `transfer_answer` | `answer` | 提交迁移题答案；作答前不返回参考答案，提交后评分并返回参考答案 |
 | `complete` | 无 | 生成学习摘要与 Markdown 文本 |
 
-返回：`{ ok: true, session: Session, messages: ChatMessage[] }`。错误按统一错误信封返回（如未作答先请求参考答案会被拒绝）。
+返回：`{ ok: true, session: Session, messages: ChatMessage[], agent: { step: AgentStep, executed: boolean, note: string, fallbacks: AgentFallback[], usage: TokenUsage } }`。
+
+对话动作全部由智能体动作层处理并落库：`hint`、`transfer`、`complete` 是学生显式请求的动作（`agent.step.action` 分别为 `give_hint`、`advance_transfer`、`complete`，`executed=true`）；`revision` 在规则分析修正后由智能体继续判断下一步并自动执行可执行动作（如给出下一级提示）；`transfer_answer` 在评分后记录智能体建议。未配置大模型或当前状态只有一种合规动作时使用规则引擎且不产生回退；配置大模型且存在多个合法动作时按 `eino-react → single-shot → rule` 引擎链决策并记录引擎、耗时、token 与回退。错误按统一错误信封返回（如未作答先请求参考答案会被拒绝）。
+
+### GET /api/sessions/:id/agent/runs?limit=20
+返回该会话最近的决策运行记录：`{ ok: true, runs: AgentRun[] }`，`limit` 上限 100。每条 `AgentRun` 包含 `traceId`、`engine`、`engineLabel`、`decidedBy`、`action`、`actionLabel`、`durationMs`、`promptTokens`、`completionTokens`、`totalTokens`、`fallbacks`、`fallbackReason`、`toolCalls`、`decision`、`actionExecuted`、`actionNote`、`promptId`、`promptVersion`。教师视图的 `agentQuality` 与记录行的 `lastRun` 来自同一份记录。
 
 ### GET /api/sessions/:id/export?format=md|txt&download=1
 导出当前学习摘要；`format` 默认 `md`，`download=1` 时带附件下载头。
@@ -153,11 +158,11 @@
   "counts": { "total": 1, "real": 0, "demo": 1 },
   "reviewOptions": [ { "code": "agree", "label": "诊断成立" }, { "code": "partly", "label": "部分成立" }, { "code": "disagree", "label": "诊断不成立" } ],
   "note": "数字只来自本机保存的学习记录，不是真实班级统计…",
-  "agentQuality": { "totalRuns": 0, "fallbackRuns": 0, "fallbackRate": 0, "avgDurationMs": 0, "promptTokens": 0, "completionTokens": 0, "totalTokens": 0, "byEngine": {}, "recentFallbacks": [] }
+  "agentQuality": { "totalRuns": 1, "fallbackRuns": 0, "fallbackRate": 0, "avgDurationMs": 0, "promptTokens": 0, "completionTokens": 0, "totalTokens": 0, "byEngine": { "rule": 1 }, "recentFallbacks": [] }
 }
 ```
 
-`byTaskType` 只对已有记录计数；没有用过提示或没有作答迁移题的记录，对应平均字段保持 0 并在界面显示「—」。
+`byTaskType` 只对已有记录计数；没有用过提示或没有作答迁移题的记录，对应平均字段保持 0 并在界面显示「—」。`agentQuality` 只统计本机 `agent_runs` 中已保存的决策运行；对话工作台产生的每次决策都会计入，`byEngine` 按引擎分组，`recentFallbacks` 最多列出最近 5 条触发回退的运行。
 
 ### POST /api/teacher/records/:id/review
 请求：`{ "verdict": "agree|partly|disagree", "note": "500 字以内备注" }`。
