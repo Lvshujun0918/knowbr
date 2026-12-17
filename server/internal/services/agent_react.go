@@ -20,19 +20,44 @@ import (
 // reactMaxSteps 限制 ReAct 循环步数：一次决策最多两轮工具调用加一次收尾。
 const reactMaxSteps = 5
 
-// reactTool 是只读工具：只把已经算好的事实返回给模型，不写库、不改状态。
+// reactTool 把统一注册的只读工具适配成 eino 工具：只把事实返回给模型，不写库、不改状态。
 type reactTool struct {
-	info schema.ToolInfo
-	run  func() string
+	inner   AgentTool
+	env     ToolEnv
+	trace   *[]AgentToolCall
+	onEvent func(AgentEvent)
 }
 
 func (t *reactTool) Info(context.Context) (*schema.ToolInfo, error) {
-	info := t.info
-	return &info, nil
+	spec := t.inner.Spec()
+	info := &schema.ToolInfo{Name: spec.Name, Desc: spec.Desc}
+	if len(spec.Params) > 0 {
+		params := make(map[string]*schema.ParameterInfo, len(spec.Params))
+		for _, p := range spec.Params {
+			typ := schema.String
+			switch p.Type {
+			case "integer":
+				typ = schema.Integer
+			case "number":
+				typ = schema.Number
+			case "boolean":
+				typ = schema.Boolean
+			}
+			params[p.Name] = &schema.ParameterInfo{Type: typ, Desc: p.Desc, Required: p.Required}
+		}
+		info.ParamsOneOf = schema.NewParamsOneOfByParams(params)
+	}
+	return info, nil
 }
 
-func (t *reactTool) InvokableRun(context.Context, string, ...tool.Option) (string, error) {
-	return t.run(), nil
+func (t *reactTool) InvokableRun(_ context.Context, arguments string, _ ...tool.Option) (string, error) {
+	var args json.RawMessage
+	if s := strings.TrimSpace(arguments); s != "" && s != "null" {
+		args = json.RawMessage(s)
+	}
+	call := executeToolCall(t.inner, t.env, args, t.onEvent)
+	*t.trace = append(*t.trace, call)
+	return call.Result, nil
 }
 
 // AgentEvent 是 ReAct 执行过程中的一条进度事件，供 SSE 推给前端。
@@ -40,6 +65,7 @@ type AgentEvent struct {
 	Type       string `json:"type"`
 	Name       string `json:"name,omitempty"`
 	Result     string `json:"result,omitempty"`
+	Args       string `json:"args,omitempty"`
 	DurationMs int64  `json:"durationMs,omitempty"`
 	Message    string `json:"message,omitempty"`
 }
@@ -111,81 +137,26 @@ func maxTokensPtr(n int) *int {
 	return &n
 }
 
-// reactTools 构造只读工具，并把每次调用记录成可展示的工具轨迹。
+// reactTools 从统一工具注册表构造 ReAct 工具，并把每次调用记录成可展示的工具轨迹。
 // onEvent 非空时，工具的开始与结束也会实时回调出去。
 func reactTools(in AgentInput, candidates []string, onEvent func(AgentEvent)) ([]tool.BaseTool, *[]AgentToolCall) {
 	trace := &[]AgentToolCall{}
-	record := func(name, purpose, result string, took time.Duration) string {
-		*trace = append(*trace, AgentToolCall{Name: name, Purpose: purpose, Result: result, DurationMs: took.Milliseconds()})
-		return result
+	mem := BuildAgentMemory(in.History)
+	attachSimilarCases(mem, in.Diagnosis, in.History)
+	env := newToolEnv(in, candidates, mem)
+	registered := AllTools()
+	tools := make([]tool.BaseTool, 0, len(registered))
+	for _, inner := range registered {
+		tools = append(tools, &reactTool{inner: inner, env: env, trace: trace, onEvent: onEvent})
 	}
-	noArgs := &schema.ToolInfo{Name: "", Desc: ""}
-
-	newTool := func(name, desc string, run func() string) tool.BaseTool {
-		info := *noArgs
-		info.Name = name
-		info.Desc = desc
-		return &reactTool{info: info, run: func() string {
-			if onEvent != nil {
-				onEvent(AgentEvent{Type: "tool_start", Name: name, Message: desc})
-			}
-			t0 := time.Now()
-			out := run()
-			took := time.Since(t0)
-			record(name, desc, out, took)
-			if onEvent != nil {
-				onEvent(AgentEvent{Type: "tool_end", Name: name, Result: out, DurationMs: took.Milliseconds()})
-			}
-			return out
-		}}
-	}
-
-	missing := requiredMissingEvidence(in.Diagnosis)
-	ev := "必需材料已齐备"
-	if len(missing) > 0 {
-		ev = "缺少：" + strings.Join(missing, "、")
-	}
-	metricsText := "未提交混淆矩阵，没有可计算的指标"
-	if in.Metrics != nil {
-		metricsText = fmt.Sprintf("总样本 %.0f，正确 %.0f，准确率 %.3f，宏平均 F1 %.3f",
-			in.Metrics.Total, in.Metrics.Correct, in.Metrics.Accuracy, in.Metrics.MacroF1)
-	}
-	levels := make([]string, 0, len(in.Hints))
-	for _, h := range in.Hints {
-		levels = append(levels, fmt.Sprintf("%d 级", h.Level))
-	}
-	hintText := "还没有给过提示"
-	if len(levels) > 0 {
-		hintText = "已给过 " + strings.Join(levels, "、")
-	}
-	repeatText := "本机历史里没有反复出现的误区"
-	if m := BuildAgentMemory(in.History); m != nil {
-		if r := repeatedIssueFor(m, in.Diagnosis.PrimaryArchetype); r != nil {
-			repeatText = fmt.Sprintf("%s（%d 次）", r.Label, r.Count)
-		}
-	}
-
-	return []tool.BaseTool{
-		newTool("evidence_status", "返回当前任务缺少的必需材料", func() string { return ev }),
-		newTool("metrics_snapshot", "返回程序算出的指标摘要", func() string { return metricsText }),
-		newTool("hint_progress", "返回已用提示等级与修正次数", func() string {
-			return fmt.Sprintf("%s；修正 %d 次；连续无进展 %d 轮", hintText, len(in.Revisions), in.HintState.NoProgressRounds)
-		}),
-		newTool("permitted_actions", "返回允许的动作代码与中文名", func() string {
-			parts := make([]string, 0, len(candidates))
-			for _, a := range candidates {
-				parts = append(parts, a+"（"+agentActionLabels[a]+"）")
-			}
-			return strings.Join(parts, "；")
-		}),
-		newTool("history_repeats", "返回本机历史中反复出现的误区", func() string { return repeatText }),
-	}, trace
+	return tools, trace
 }
 
 func reactSystemPrompt() string {
 	return "你是教学流程的调度器。先用工具核对事实，再从 permitted_actions 返回的动作里选一个作为下一步。" +
 		"不得跳过流程：证据不足要先补材料，迁移题未作答不能结束。" +
-		"不得引入未提供的数字，不得编造工具之外的事实。" +
+		"不得引入未提供的数字，不得编造工具之外的事实。\n" +
+		"你可以调用的只读工具：\n" + toolsForPrompt() + "\n" +
 		"核对完成后只输出 JSON：{\"action\":\"动作代码\",\"reason\":\"一句理由\"}。"
 }
 
@@ -233,8 +204,8 @@ func parseReActDecision(raw string, in AgentInput, base AgentStep, candidates []
 	}
 	step := base
 	step.Action = action
-	step.ActionLabel = agentActionLabels[action]
-	step.Title = agentActionTitles[action]
+	step.ActionLabel = agentActionLabel(action)
+	step.Title = agentActionTitle(action)
 	step.Reason = reason
 	step.DecidedBy = AgentDecidedByLLM
 	if action == AgentGiveHint {

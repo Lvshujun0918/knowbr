@@ -25,24 +25,6 @@ const (
 	AgentComplete        = "complete"         // 流程已完成
 )
 
-var agentActionLabels = map[string]string{
-	AgentAskEvidence:     "先补齐必需证据",
-	AgentGiveHint:        "给出下一级提示",
-	AgentVerifyRevision:  "等待学生的修正解释",
-	AgentAdvanceTransfer: "推进迁移测试",
-	AgentEscalate:        "建议教师介入",
-	AgentComplete:        "本轮学习已完成",
-}
-
-var agentActionTitles = map[string]string{
-	AgentAskEvidence:     "材料还不足以支撑下一步辅导，先请你补充必需证据",
-	AgentGiveHint:        "下一步给你一级更深的提示，而不是直接给答案",
-	AgentVerifyRevision:  "请用自己的话重新解释，系统会判断是否有所推进",
-	AgentAdvanceTransfer: "用一道新情境题检验能否迁移",
-	AgentEscalate:        "规则模式的提示已难以推进，建议教师当面辅导",
-	AgentComplete:        "学习闭环已完成",
-}
-
 // 决策链路标记。
 const (
 	AgentEngineRule       = "rule"
@@ -185,22 +167,10 @@ func DecideNextAction(in AgentInput) AgentStep {
 		taskType = in.Diagnosis.TaskType
 	}
 
-	tools := []AgentToolCall{}
 	missingRequired := requiredMissingEvidence(in.Diagnosis)
-	tools = append(tools, evidenceTool(in, missingRequired))
-	if in.Metrics != nil {
-		tools = append(tools, metricsTool(in.Metrics))
-	} else {
-		tools = append(tools, AgentToolCall{
-			Name:    "metrics_compute",
-			Purpose: "用学生提交的混淆矩阵计算指标",
-			Result:  "未提交混淆矩阵，本次不计算任何指标；智能体不会替学生假设类别分布。",
-		})
-	}
 	memory := BuildAgentMemory(in.History)
 	attachSimilarCases(memory, in.Diagnosis, in.History)
-	tools = append(tools, historyTool(memory))
-	tools = append(tools, progressTool(in))
+	tools := runRuleTools(newToolEnv(in, nil, memory))
 
 	unresolved := unresolvedClaims(in.Diagnosis)
 	repeated := repeatedIssueFor(memory, in.Diagnosis.PrimaryArchetype)
@@ -275,8 +245,8 @@ func DecideNextAction(in AgentInput) AgentStep {
 		step.Action = AgentVerifyRevision
 		step.Reason = "当前证据状态下没有可执行的推进动作，等待学生继续提交内容。"
 	}
-	step.ActionLabel = agentActionLabels[step.Action]
-	step.Title = agentActionTitles[step.Action]
+	step.ActionLabel = agentActionLabel(step.Action)
+	step.Title = agentActionTitle(step.Action)
 	step.DecidedBy = AgentDecidedByRule
 	step.Engine = AgentEngineRule
 	return step
@@ -560,7 +530,7 @@ func (c *LLMClient) DecideWithLLM(ctx context.Context, in AgentInput, base Agent
 	}
 	lines := make([]string, 0, len(candidates))
 	for _, action := range candidates {
-		lines = append(lines, fmt.Sprintf("- %s：%s", action, agentActionLabels[action]))
+		lines = append(lines, fmt.Sprintf("- %s：%s", action, agentActionLabel(action)))
 	}
 	unresolved := unresolvedClaims(in.Diagnosis)
 	points := make([]string, 0, len(unresolved))
@@ -638,8 +608,8 @@ func (c *LLMClient) DecideWithLLM(ctx context.Context, in AgentInput, base Agent
 
 	step := base
 	step.Action = action
-	step.ActionLabel = agentActionLabels[action]
-	step.Title = agentActionTitles[action]
+	step.ActionLabel = agentActionLabel(action)
+	step.Title = agentActionTitle(action)
 	step.Reason = reason
 	step.DecidedBy = AgentDecidedByLLM
 	if action == AgentGiveHint {
