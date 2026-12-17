@@ -1,44 +1,50 @@
 /* ============================================================
    设计令牌：颜色 / 字体 / 字号 / 间距 / 圆角 / 动效
-   视觉方向：高校教学实验平台的严肃工具感。浅灰纸面、白色面板、
-   深蓝主色（取自宣传 PPT 的标题蓝，不使用渐变）、细描边、克制圆角。
+   视觉方向：仿 Nuxt.com 的深色开发者产品风格，落在高校教学实验平台：
+   近黑中性底、深蓝主色（取自宣传 PPT 的标题蓝，不使用渐变）、
+   Outfit 标题、Inter 正文、克制圆角与细描边。
    ============================================================ */
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
   /* ---------- 颜色：纸、面、墨、线 ---------- */
-  --c-paper: #f4f6f9;
-  --c-surface: #ffffff;
-  --c-surface-2: #f7f9fc;
-  --c-surface-3: #eef1f6;
-  --c-ink: #172033;
-  --c-ink-2: #3c4a61;
-  --c-ink-3: #67758c;
-  --c-line: #dfe5ee;
-  --c-line-strong: #c5d0de;
+  --c-paper: #0b0f16;
+  --c-surface: #111720;
+  --c-surface-2: #151d29;
+  --c-surface-3: #1c2635;
+  --c-ink: #f3f6fb;
+  --c-ink-2: #c4cedb;
+  --c-ink-3: #8b98aa;
+  --c-line: #1f2937;
+  --c-line-strong: #2e3b4e;
 
-  /* ---------- 颜色：主色（学术深蓝）与少量点缀 ---------- */
-  --c-primary: #0f4c9c;
-  --c-primary-strong: #0a3a78;
-  --c-primary-soft: #e9f0f9;
-  --c-primary-line: #bdd0e7;
-  --c-accent: #1a5fa8;
-  --c-accent-soft: #eef4fa;
-  --c-sky: #6f97c2;
-  --c-copper: #8a5d0e;
-  --c-copper-soft: #fbf3e2;
-  --c-gold: #b8882d;
+  /* ---------- 颜色：主色（明亮学术蓝）与少量点缀 ---------- */
+  --c-primary: #4d8df6;
+  --c-primary-strong: #77a9ff;
+  --c-primary-soft: rgba(77, 141, 246, 0.13);
+  --c-primary-line: rgba(77, 141, 246, 0.36);
+  --c-on-primary: #07101f;
+  --c-accent: #6ca4ff;
+  --c-accent-soft: rgba(108, 164, 255, 0.12);
+  --c-sky: #8bb7ff;
+  --c-copper: #d6a55c;
+  --c-copper-soft: rgba(214, 165, 92, 0.14);
+  --c-gold: #f5b93b;
 
   /* ---------- 颜色：语义 ---------- */
-  --c-info: #17558f;
-  --c-info-bg: #eaf1f8;
-  --c-success: #1f6b4f;
-  --c-success-bg: #e8f3ee;
-  --c-warning: #8a5d0e;
-  --c-warning-bg: #fbf3e2;
-  --c-danger: #a3323d;
-  --c-danger-bg: #f9ebed;
+  --c-info: #6ca4ff;
+  --c-info-bg: rgba(77, 141, 246, 0.12);
+  --c-info-line: rgba(77, 141, 246, 0.3);
+  --c-success: #3fbf8f;
+  --c-success-bg: rgba(63, 191, 143, 0.12);
+  --c-success-line: rgba(63, 191, 143, 0.3);
+  --c-warning: #d9a54a;
+  --c-warning-bg: rgba(217, 165, 74, 0.12);
+  --c-warning-line: rgba(217, 165, 74, 0.3);
+  --c-danger: #e07070;
+  --c-danger-bg: rgba(224, 112, 112, 0.12);
+  --c-danger-line: rgba(224, 112, 112, 0.32);
 
   /* ---------- 字体 ---------- */
   --font-sans: "Inter Variable", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC",
@@ -57,18 +63,18 @@
   --fs-h3: 0.9375rem; /* 15 */
   --fs-h2: 1.125rem; /* 18 */
   --fs-h1: 1.75rem; /* 28 */
-  --fs-display: 2.5rem; /* 40 */
+  --fs-display: 4rem; /* 64 */
   --fs-metric: 1.75rem; /* 28 */
 
   /* ---------- 字重 / 行高 / 字距 ---------- */
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-bold: 600;
-  --fw-heavy: 600;
-  --lh-tight: 1.28;
+  --fw-heavy: 700;
+  --lh-tight: 1.2;
   --lh-snug: 1.5;
   --lh-body: 1.7;
-  --ls-tight: -0.02em;
+  --ls-tight: -0.03em;
   --ls-wide: 0.06em;
 
   /* ---------- 间距（4px 基准） ---------- */
@@ -82,34 +88,39 @@
   --sp-8: 40px;
   --sp-9: 56px;
   --sp-10: 72px;
+  --sp-11: 96px;
 
-  /* ---------- 圆角（克制的 4–10px） ---------- */
+  /* ---------- 圆角 ---------- */
   --r-xs: 4px;
   --r-sm: 6px;
   --r-md: 8px;
-  --r-lg: 8px;
-  --r-xl: 10px;
-  --r-pill: 6px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --r-pill: 999px;
 
-  /* ---------- 阴影（只做轻微层级） ---------- */
-  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.04);
-  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.06);
-  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.08);
-  --shadow-lg: 0 12px 28px rgba(16, 24, 40, 0.12);
+  /* ---------- 阴影（深色底下的层级） ---------- */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.32);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.45);
 
   /* ---------- 容器宽度 ---------- */
-  --w-page: 1200px;
-  --w-narrow: 920px;
-  --w-side: 312px;
+  --w-page: 1280px;
+  --w-narrow: 960px;
+  --w-side: 320px;
 
-  /* ---------- 动效（参考 Nuxt UI 的干净缓动，仅用于状态反馈） ---------- */
+  /* ---------- 动效（参考 Nuxt UI 的干净缓动） ---------- */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --t-fast: 160ms var(--ease-out);
   --t-base: 260ms var(--ease-out);
   --t-slow: 420ms var(--ease-out);
 
-  /* Nuxt UI 圆角与主色保持一致 */
+  /* Nuxt UI 主题变量对齐主色与圆角 */
   --ui-radius: 0.375rem;
+  --ui-primary: var(--c-primary);
+}
+
+.dark {
   --ui-primary: var(--c-primary);
 }
