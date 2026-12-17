@@ -127,7 +127,10 @@
 }
 
 .app-header__mode {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: 8px;
 }
 
 .app-main {

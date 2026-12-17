@@ -1,50 +1,50 @@
 /* ============================================================
    设计令牌：颜色 / 字体 / 字号 / 间距 / 圆角 / 动效
-   视觉方向：仿 Nuxt.com 的深色开发者产品风格，落在高校教学实验平台：
-   近黑中性底、深蓝主色（取自宣传 PPT 的标题蓝，不使用渐变）、
-   Outfit 标题、Inter 正文、克制圆角与细描边。
+   视觉方向：仿 Nuxt.com 的深色/浅色双主题，落在高校教学实验平台。
+   默认浅色，可通过导航栏按钮切换深色。
+   主色沿用宣传 PPT 的蓝色，不使用渐变。
    ============================================================ */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  /* ---------- 颜色：纸、面、墨、线 ---------- */
-  --c-paper: #0b0f16;
-  --c-surface: #111720;
-  --c-surface-2: #151d29;
-  --c-surface-3: #1c2635;
-  --c-ink: #f3f6fb;
-  --c-ink-2: #c4cedb;
-  --c-ink-3: #8b98aa;
-  --c-line: #1f2937;
-  --c-line-strong: #2e3b4e;
+  /* ---------- 颜色：纸、面、墨、线（浅色） ---------- */
+  --c-paper: #f6f8fb;
+  --c-surface: #ffffff;
+  --c-surface-2: #f2f5f9;
+  --c-surface-3: #e8edf4;
+  --c-ink: #111827;
+  --c-ink-2: #3d4a5f;
+  --c-ink-3: #66758b;
+  --c-line: #e1e7ef;
+  --c-line-strong: #c8d3e2;
 
-  /* ---------- 颜色：主色（明亮学术蓝）与少量点缀 ---------- */
-  --c-primary: #4d8df6;
-  --c-primary-strong: #77a9ff;
-  --c-primary-soft: rgba(77, 141, 246, 0.13);
-  --c-primary-line: rgba(77, 141, 246, 0.36);
-  --c-on-primary: #07101f;
-  --c-accent: #6ca4ff;
-  --c-accent-soft: rgba(108, 164, 255, 0.12);
-  --c-sky: #8bb7ff;
-  --c-copper: #d6a55c;
-  --c-copper-soft: rgba(214, 165, 92, 0.14);
-  --c-gold: #f5b93b;
+  /* ---------- 颜色：主色与点缀（浅色） ---------- */
+  --c-primary: #1558d6;
+  --c-primary-strong: #0b3ea6;
+  --c-primary-soft: rgba(21, 88, 214, 0.08);
+  --c-primary-line: rgba(21, 88, 214, 0.26);
+  --c-on-primary: #ffffff;
+  --c-accent: #1d63d8;
+  --c-accent-soft: rgba(29, 99, 216, 0.08);
+  --c-sky: #5b8fd9;
+  --c-copper: #92400e;
+  --c-copper-soft: rgba(180, 83, 9, 0.08);
+  --c-gold: #b8882d;
 
-  /* ---------- 颜色：语义 ---------- */
-  --c-info: #6ca4ff;
-  --c-info-bg: rgba(77, 141, 246, 0.12);
-  --c-info-line: rgba(77, 141, 246, 0.3);
-  --c-success: #3fbf8f;
-  --c-success-bg: rgba(63, 191, 143, 0.12);
-  --c-success-line: rgba(63, 191, 143, 0.3);
-  --c-warning: #d9a54a;
-  --c-warning-bg: rgba(217, 165, 74, 0.12);
-  --c-warning-line: rgba(217, 165, 74, 0.3);
-  --c-danger: #e07070;
-  --c-danger-bg: rgba(224, 112, 112, 0.12);
-  --c-danger-line: rgba(224, 112, 112, 0.32);
+  /* ---------- 颜色：语义（浅色） ---------- */
+  --c-info: #1b5fd1;
+  --c-info-bg: rgba(27, 95, 209, 0.07);
+  --c-info-line: rgba(27, 95, 209, 0.24);
+  --c-success: #127a58;
+  --c-success-bg: rgba(18, 122, 88, 0.08);
+  --c-success-line: rgba(18, 122, 88, 0.24);
+  --c-warning: #9a5b08;
+  --c-warning-bg: rgba(180, 83, 9, 0.08);
+  --c-warning-line: rgba(180, 83, 9, 0.26);
+  --c-danger: #b93848;
+  --c-danger-bg: rgba(185, 56, 72, 0.07);
+  --c-danger-line: rgba(185, 56, 72, 0.26);
 
   /* ---------- 字体 ---------- */
   --font-sans: "Inter Variable", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC",
@@ -98,18 +98,18 @@
   --r-xl: 16px;
   --r-pill: 999px;
 
-  /* ---------- 阴影（深色底下的层级） ---------- */
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.32);
-  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.45);
+  /* ---------- 阴影 ---------- */
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-sm: 0 2px 8px rgba(16, 24, 40, 0.06);
+  --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.08);
+  --shadow-lg: 0 20px 50px rgba(16, 24, 40, 0.12);
 
   /* ---------- 容器宽度 ---------- */
   --w-page: 1280px;
   --w-narrow: 960px;
   --w-side: 320px;
 
-  /* ---------- 动效（参考 Nuxt UI 的干净缓动） ---------- */
+  /* ---------- 动效 ---------- */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --t-fast: 160ms var(--ease-out);
@@ -122,5 +122,51 @@
 }
 
 .dark {
+  color-scheme: dark;
+
+  /* ---------- 颜色：纸、面、墨、线（深色） ---------- */
+  --c-paper: #0b0f16;
+  --c-surface: #111720;
+  --c-surface-2: #151d29;
+  --c-surface-3: #1c2635;
+  --c-ink: #f3f6fb;
+  --c-ink-2: #c4cedb;
+  --c-ink-3: #8b98aa;
+  --c-line: #1f2937;
+  --c-line-strong: #2e3b4e;
+
+  /* ---------- 颜色：主色与点缀（深色） ---------- */
+  --c-primary: #4d8df6;
+  --c-primary-strong: #77a9ff;
+  --c-primary-soft: rgba(77, 141, 246, 0.13);
+  --c-primary-line: rgba(77, 141, 246, 0.36);
+  --c-on-primary: #07101f;
+  --c-accent: #6ca4ff;
+  --c-accent-soft: rgba(108, 164, 255, 0.12);
+  --c-sky: #8bb7ff;
+  --c-copper: #d6a55c;
+  --c-copper-soft: rgba(214, 165, 92, 0.14);
+  --c-gold: #f5b93b;
+
+  /* ---------- 颜色：语义（深色） ---------- */
+  --c-info: #6ca4ff;
+  --c-info-bg: rgba(77, 141, 246, 0.12);
+  --c-info-line: rgba(77, 141, 246, 0.3);
+  --c-success: #3fbf8f;
+  --c-success-bg: rgba(63, 191, 143, 0.12);
+  --c-success-line: rgba(63, 191, 143, 0.3);
+  --c-warning: #d9a54a;
+  --c-warning-bg: rgba(217, 165, 74, 0.12);
+  --c-warning-line: rgba(217, 165, 74, 0.3);
+  --c-danger: #e07070;
+  --c-danger-bg: rgba(224, 112, 112, 0.12);
+  --c-danger-line: rgba(224, 112, 112, 0.32);
+
+  /* ---------- 阴影（深色底下的层级） ---------- */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.32);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.45);
+
   --ui-primary: var(--c-primary);
 }

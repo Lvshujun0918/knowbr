@@ -2,6 +2,7 @@
 import { onMounted } from 'vue'
 import { RouterView, RouterLink, useRoute } from 'vue-router'
 import { appState, ensureMeta } from './state'
+import { theme, toggleTheme } from './lib/theme'
 import ModeBadge from './components/ModeBadge.vue'
 
 const route = useRoute()
@@ -49,6 +50,17 @@ onMounted(() => {
             </RouterLink>
           </nav>
           <div class="app-header__mode">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              square
+              :icon="theme === 'dark' ? 'i-lucide-sun' : 'i-lucide-moon'"
+              :aria-label="theme === 'dark' ? '切换到明亮模式' : '切换到暗色模式'"
+              :title="theme === 'dark' ? '切换到明亮模式' : '切换到暗色模式'"
+              @click="toggleTheme"
+            />
             <ModeBadge v-if="appState.meta" :mode="appState.meta.mode" />
           </div>
         </div>
