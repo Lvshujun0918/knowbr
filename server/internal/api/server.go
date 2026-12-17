@@ -194,6 +194,28 @@ func (s *Server) Meta(c *gin.Context) {
 	}
 	mode := appMode(s.llm)
 	label, notice := appModeInfo(s.llm)
+	agentActions := services.AllActionSpecs()
+	agentEngines := make([]gin.H, 0)
+	for _, name := range services.EngineNames() {
+		agentEngines = append(agentEngines, gin.H{"name": name, "label": services.EngineLabel(name)})
+	}
+	agentTools := services.AllToolSpecs()
+	agentCapabilities := services.CapabilityInfos()
+	agentCfg := s.agent.Config()
+	agentMeta := gin.H{
+		"eventVersion": 2,
+		"actions":      agentActions,
+		"engines":      agentEngines,
+		"tools":        agentTools,
+		"capabilities": agentCapabilities,
+		"config": gin.H{
+			"engineOrder":        agentCfg.EngineOrder,
+			"maxSteps":           agentCfg.MaxSteps,
+			"toolResultMaxRunes": agentCfg.ToolResultMaxRunes,
+			"historyLimit":       agentCfg.HistoryLimit,
+			"runHistoryLimit":    agentCfg.RunHistoryLimit,
+		},
+	}
 	c.JSON(200, gin.H{
 		"ok":          true,
 		"productName": "知行桥 · 人工智能基础课程教学衔接智能体",
@@ -225,6 +247,7 @@ func (s *Server) Meta(c *gin.Context) {
 			"学习记录存在本机，不收集姓名和学号。",
 		},
 		"storage": gin.H{"location": "服务端 SQLite（默认 data/knowbr.db）", "note": "记录只用于演示和教学回顾，随时可以删除。"},
+		"agent":   agentMeta,
 	})
 }
 

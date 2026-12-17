@@ -253,3 +253,51 @@ func TestAgentHistoryHonorsConfiguredLimit(t *testing.T) {
 		t.Errorf("历史条数应受配置上限约束且排除当前会话，期望 2 实际 %v", lookedAt)
 	}
 }
+
+// 元信息接口应暴露智能体扩展元数据：动作、引擎、工具、能力与 SSE 协议版本。
+func TestMetaExposesAgentMetadata(t *testing.T) {
+	h := newTestHandler(t, filepath.Join(t.TempDir(), "agent-meta.db"))
+	_, meta := do(t, h, http.MethodGet, "/api/meta", nil)
+	agent := dig(meta, "agent").(map[string]any)
+	if agent["eventVersion"].(float64) != 2 {
+		t.Errorf("SSE 事件协议版本应为 2，实际 %v", agent["eventVersion"])
+	}
+	if len(agent["actions"].([]any)) < 6 {
+		t.Errorf("应返回动作元数据：%v", agent["actions"])
+	}
+	engines := agent["engines"].([]any)
+	if len(engines) < 3 {
+		t.Errorf("应返回引擎元数据：%v", engines)
+	}
+	for _, e := range engines {
+		m := e.(map[string]any)
+		if m["name"] == "" || m["label"] == "" {
+			t.Errorf("引擎元数据缺少名称或中文名：%v", m)
+		}
+	}
+	foundMemory := false
+	for _, tool := range agent["tools"].([]any) {
+		m := tool.(map[string]any)
+		if m["name"] == services.ToolMemorySearch {
+			foundMemory = true
+			if _, ok := m["params"].([]any); !ok {
+				t.Errorf("memory_search 应暴露参数定义：%v", m)
+			}
+		}
+	}
+	if !foundMemory {
+		t.Errorf("工具元数据缺少 memory_search：%v", agent["tools"])
+	}
+	if len(agent["capabilities"].([]any)) < 6 {
+		t.Errorf("应返回能力与提示版本元数据：%v", agent["capabilities"])
+	}
+	cfg := agent["config"].(map[string]any)
+	if cfg["engineOrder"] == nil || cfg["maxSteps"] == nil {
+		t.Errorf("应返回运行配置：%v", cfg)
+	}
+	// 覆盖范围应计入新增任务类型、规则与演示案例。
+	coverage := dig(meta, "coverage").(map[string]any)
+	if coverage["taskTypeCount"].(float64) < 11 || coverage["ruleCount"].(float64) < 24 || coverage["caseCount"].(float64) < 14 {
+		t.Errorf("覆盖范围数字未随新增场景更新：%v", coverage)
+	}
+}
