@@ -655,8 +655,12 @@ export interface AgentStep {
   modelTools?: AgentToolCall[] | null
   /** 决策链路：eino-react / single-shot / rule。 */
   engine?: string
+  /** 决策链路中文名，由服务端注册表提供。 */
+  engineLabel?: string
   /** 本次决策耗时（毫秒）。 */
   durationMs?: number
+  /** 本次运行的追踪编号。 */
+  traceId?: string
 }
 
 export interface HintResponse {

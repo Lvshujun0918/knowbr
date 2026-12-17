@@ -114,27 +114,57 @@ const askPending = ref(false)
 const askError = ref('')
 const agentPending = ref(false)
 const agentStreaming = ref(false)
-const liveTools = ref<AgentToolCall[]>([])
+interface AgentTimelineEntry {
+  id: number
+  kind: 'thinking' | 'tool' | 'fallback' | 'action'
+  name: string
+  purpose?: string
+  args?: string
+  message?: string
+  result?: string
+  durationMs?: number
+  running?: boolean
+}
+interface AgentToolEvent {
+  name?: string
+  purpose?: string
+  message?: string
+  args?: string
+  result?: string
+  durationMs?: number
+}
+interface AgentFallbackEvent {
+  name?: string
+  result?: string
+  message?: string
+  from?: string
+  to?: string
+  reason?: string
+}
+interface AgentUsageEvent {
+  promptTokens?: number
+  completionTokens?: number
+  totalTokens?: number
+}
+interface AgentActionEvent {
+  executed?: boolean
+  skipped?: boolean
+  note?: string
+  error?: string
+  action?: string
+  actionLabel?: string
+  hints?: Hint[]
+  hintState?: HintState
+}
+
+const timeline = ref<AgentTimelineEntry[]>([])
+let timelineSeq = 0
+const lastUsage = ref<AgentUsageEvent | null>(null)
 let agentEventSource: EventSource | null = null
 
-/** 流式过程中先显示已跑完的工具，决策到达后以完整结果为准。 */
-const displayTools = computed<AgentToolCall[]>(() => {
-  const done = agent.value?.modelTools
-  if (done && done.length > 0) return done
-  return liveTools.value
-})
-/** 决策链路的中文名，让「这一步是谁定的」一眼可见。 */
+/** 决策链路的中文名由服务端返回，界面不再按引擎代码写 switch。 */
 const engineLabel = computed(() => {
-  switch (agent.value?.engine) {
-    case 'eino-react':
-      return 'eino ReAct'
-    case 'single-shot':
-      return '单轮决策'
-    case 'rule':
-      return '规则策略'
-    default:
-      return agent.value?.decidedBy === 'llm' ? '大模型决策' : '规则策略'
-  }
+  return agent.value?.engineLabel || (agent.value?.decidedBy === 'llm' ? '大模型决策' : '规则策略')
 })
 const agentSeconds = computed(() => {
   const ms = agent.value?.durationMs ?? 0
@@ -143,16 +173,95 @@ const agentSeconds = computed(() => {
 const agentNote = ref('')
 const agentError = ref('')
 
+function resetTimeline(): void {
+  timeline.value = []
+  timelineSeq = 0
+  lastUsage.value = null
+}
+
+function pushTimeline(entry: Omit<AgentTimelineEntry, 'id'>): AgentTimelineEntry {
+  const item: AgentTimelineEntry = { ...entry, id: ++timelineSeq }
+  timeline.value.push(item)
+  return timeline.value[timeline.value.length - 1] as AgentTimelineEntry
+}
+
+function parseEventData<T>(event: Event): T | null {
+  try {
+    return JSON.parse((event as MessageEvent).data) as T
+  } catch {
+    return null
+  }
+}
+
+function applyToolStart(data: AgentToolEvent): void {
+  if (!data.name) return
+  pushTimeline({
+    kind: 'tool',
+    name: data.name,
+    purpose: data.purpose,
+    args: data.args || undefined,
+    running: true,
+  })
+}
+
+function applyToolEnd(data: AgentToolEvent): void {
+  if (!data.name) return
+  const existing = [...timeline.value].reverse().find((item) => item.kind === 'tool' && item.running && item.name === data.name)
+  if (existing) {
+    existing.running = false
+    existing.purpose = data.purpose ?? existing.purpose
+    existing.result = data.result ?? ''
+    existing.durationMs = data.durationMs
+    return
+  }
+  // 兼容旧服务端只推 tool_end 的情况。
+  pushTimeline({
+    kind: 'tool',
+    name: data.name,
+    purpose: data.purpose,
+    result: data.result,
+    durationMs: data.durationMs,
+    running: false,
+  })
+}
+
+/** 决策到达后用完整工具轨迹补齐/校正时间线，避免流式事件乱序导致遗漏。 */
+function syncTimelineTools(step: AgentStep): void {
+  const tools: AgentToolCall[] = step.modelTools && step.modelTools.length > 0 ? step.modelTools : (step.tools ?? [])
+  if (tools.length === 0) return
+  const existing = timeline.value.filter((item) => item.kind === 'tool')
+  tools.forEach((tool, index) => {
+    const matched = existing[index]
+    if (matched) {
+      matched.name = tool.name
+      matched.purpose = tool.purpose
+      matched.result = tool.result
+      matched.durationMs = tool.durationMs
+      matched.running = false
+    } else {
+      pushTimeline({
+        kind: 'tool',
+        name: tool.name,
+        purpose: tool.purpose,
+        result: tool.result,
+        durationMs: tool.durationMs,
+        running: false,
+      })
+    }
+  })
+}
+
 function closeAgentStream(): void {
   agentEventSource?.close()
   agentEventSource = null
   agentStreaming.value = false
 }
 
-/** 先走 SSE：边核对边把工具结果推到界面上；不支持或断开时退回一次性请求。 */
+/** 先走 SSE：边核对边把事件推到通用时间线；不支持或断开时退回一次性请求。 */
 function loadAgent(): void {
   agentError.value = ''
-  liveTools.value = []
+  agentNote.value = ''
+  resetTimeline()
   closeAgentStream()
 
   if (typeof EventSource === 'undefined') {
@@ -162,26 +271,73 @@ function loadAgent(): void {
   agentStreaming.value = true
   const source = new EventSource(`/api/sessions/${encodeURIComponent(props.session.id)}/agent/stream`)
   agentEventSource = source
+  source.addEventListener('thinking', (event) => {
+    const data = parseEventData<{ message?: string }>(event)
+    if (data?.message) pushTimeline({ kind: 'thinking', name: '思考', message: data.message })
+  })
+  source.addEventListener('tool_start', (event) => {
+    const data = parseEventData<AgentToolEvent>(event)
+    if (data) applyToolStart(data)
+  })
   source.addEventListener('tool_end', (event) => {
-    const data = JSON.parse((event as MessageEvent).data) as AgentToolCall
-    liveTools.value = [...liveTools.value, data]
+    const data = parseEventData<AgentToolEvent>(event)
+    if (data) applyToolEnd(data)
+  })
+  source.addEventListener('fallback', (event) => {
+    const data = parseEventData<AgentFallbackEvent>(event)
+    if (!data) return
+    const from = data.from || data.name || '引擎'
+    const to = data.to || data.result || 'rule'
+    const reason = data.reason || data.message || ''
+    pushTimeline({ kind: 'fallback', name: '引擎回退', message: `${from} → ${to}${reason ? `：${reason}` : ''}` })
   })
   source.addEventListener('decision', (event) => {
-    agent.value = JSON.parse((event as MessageEvent).data) as AgentStep
+    const data = parseEventData<AgentStep>(event)
+    if (!data) return
+    agent.value = data
+    syncTimelineTools(data)
+  })
+  source.addEventListener('action_executed', (event) => {
+    const data = parseEventData<AgentActionEvent>(event)
+    if (!data || data.skipped) return
+    if (data.executed) {
+      const label = data.actionLabel || '动作'
+      pushTimeline({ kind: 'action', name: label, message: data.note })
+      agentNote.value = data.note || ''
+      if (data.hints) {
+        emit('update', {
+          hints: data.hints,
+          hintState: data.hintState ?? props.session.hintState,
+          revisions: props.session.revisions,
+        })
+      }
+    } else if (data.error) {
+      agentError.value = `动作执行失败：${data.error}`
+    }
+  })
+  source.addEventListener('usage', (event) => {
+    const data = parseEventData<AgentUsageEvent>(event)
+    if (data) lastUsage.value = data
+  })
+  source.addEventListener('run_end', () => {
+    closeAgentStream()
   })
   source.addEventListener('done', () => {
     closeAgentStream()
   })
   source.addEventListener('error', () => {
+    const hadAgent = Boolean(agent.value)
     closeAgentStream()
-    if (!agent.value) void fetchAgentOnce()
+    if (!hadAgent) void fetchAgentOnce()
   })
 }
 
 async function fetchAgentOnce(): Promise<void> {
   try {
     const res = await api.getAgent(props.session.id)
+    resetTimeline()
     agent.value = res.agent
+    syncTimelineTools(res.agent)
   } catch (err) {
     agentError.value = errorMessage(err)
   }
@@ -193,8 +349,12 @@ async function runAgentStep(): Promise<void> {
   agentPending.value = true
   try {
     const res = await api.agentStep(props.session.id)
+    resetTimeline()
     agent.value = res.agent
-    liveTools.value = []
+    syncTimelineTools(res.agent)
+    if (res.executed) {
+      pushTimeline({ kind: 'action', name: res.agent.actionLabel || '动作', message: res.executedNote })
+    }
     agentNote.value = res.executedNote
     emit('update', { hints: res.hints ?? props.session.hints, hintState: res.hintState, revisions: props.session.revisions })
   } catch (err) {
@@ -299,6 +459,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
                 <span class="agent-engine">{{ engineLabel }}</span>
                 <span v-if="agentSeconds">· {{ agentSeconds }}</span>
                 <span v-if="agent?.modelTools?.length">· {{ agent.modelTools.length }} 次工具调用</span>
+                <span v-if="lastUsage?.totalTokens">· {{ lastUsage.totalTokens }} tokens</span>
               </p>
             </div>
             <span class="agent-dot" :class="{ 'is-live': agentPending || agentStreaming }" aria-hidden="true"></span>
@@ -312,21 +473,31 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
             <p class="agent-card__title">{{ agent.title }}</p>
             <p class="side-note">决策依据：{{ agent.reason }}</p>
 
-            <div v-if="displayTools.length > 0 || agentPending || agentStreaming" class="agent-run">
+            <div v-if="timeline.length > 0 || agentPending || agentStreaming" class="agent-run">
               <h3 class="card__subtitle">工作记录</h3>
               <ol class="agent-run__list">
                 <li
-                  v-for="(t, i) in displayTools"
-                  :key="'mt' + i"
+                  v-for="(item, i) in timeline"
+                  :key="item.id"
                   class="agent-run__item"
+                  :class="{ 'is-live': item.running }"
                 >
-                  <span class="agent-run__index">{{ String(i + 1).padStart(2, '0') }}</span>
+                  <span class="agent-run__index">{{ item.kind === 'thinking' ? '…' : String(i + 1).padStart(2, '0') }}</span>
                   <div class="agent-run__body">
                     <div class="agent-run__head">
-                      <span class="agent-run__name">{{ t.name }}</span>
-                      <span v-if="t.durationMs && t.durationMs > 0" class="agent-run__ms">{{ t.durationMs }} ms</span>
+                      <span class="agent-run__name">
+                        <span v-if="item.kind === 'fallback'" class="tag tag--warning">回退</span>
+                        <span v-else-if="item.kind === 'thinking'" class="tag tag--neutral">思考</span>
+                        <span v-else-if="item.kind === 'action'" class="tag tag--agent">动作</span>
+                        {{ item.name }}
+                      </span>
+                      <span v-if="item.durationMs && item.durationMs > 0" class="agent-run__ms">{{ item.durationMs }} ms</span>
                     </div>
-                    <p class="agent-run__result">{{ t.result }}</p>
+                    <p v-if="item.purpose" class="agent-run__purpose">{{ item.purpose }}</p>
+                    <p v-if="item.args" class="agent-run__result">参数：{{ item.args }}</p>
+                    <p v-if="item.message" class="agent-run__result">{{ item.message }}</p>
+                    <p v-if="item.result" class="agent-run__result">{{ item.result }}</p>
+                    <p v-else-if="item.running" class="agent-run__result">正在核对…</p>
                   </div>
                 </li>
                 <li v-if="agentPending || agentStreaming" class="agent-run__item is-live">
