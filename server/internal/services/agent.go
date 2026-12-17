@@ -656,6 +656,30 @@ func applyLLMDecisionText(raw string, in AgentInput, base AgentStep, candidates 
 	return step, nil
 }
 
+// ValidateDecision 校验一个决策步骤是否遵守硬约束：动作必须在允许集合内、理由非空、数字有据。
+// 引擎、评测与扩展插件都复用这一份校验口径，避免各自实现漂移。
+func ValidateDecision(in AgentInput, base AgentStep, step AgentStep) error {
+	candidates := PermittedActions(in, base)
+	allowed := false
+	for _, candidate := range candidates {
+		if candidate == step.Action {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return fmt.Errorf("动作「%s」不在允许集合内", step.Action)
+	}
+	reason := strings.TrimSpace(step.Reason)
+	if reason == "" {
+		return errors.New("决策没有给出理由")
+	}
+	if bad, _ := ungroundedNumber(reason, agentAllowedNumbers(in)); bad != "" {
+		return fmt.Errorf("决策理由引入了未提供的数值「%s」", bad)
+	}
+	return nil
+}
+
 // agentAllowedNumbers 汇总决策理由里允许出现的数字：诊断文本、学生回答与记忆里的数字。
 func agentAllowedNumbers(in AgentInput) map[string]bool {
 	latest := ""

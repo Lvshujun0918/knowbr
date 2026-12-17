@@ -205,6 +205,25 @@ func NewAgentRuntimeWithEngines(llm *LLMClient, cfg AgentConfig, engines map[str
 	return &AgentRuntime{llm: llm, cfg: cfg.normalized(), engines: merged}
 }
 
+// NewRegisteredEngine 按注册名构造引擎，供评测与扩展场景单引擎对比使用。
+func NewRegisteredEngine(name string, llm *LLMClient, cfg AgentConfig) (Engine, bool) {
+	cfg = cfg.normalized()
+	if name == AgentEngineRule {
+		return ruleEngine{}, true
+	}
+	factory, ok := engineFactory(name)
+	if !ok {
+		return nil, false
+	}
+	return factory(llm, cfg), true
+}
+
+// Normalized 返回补齐默认值、固定 rule 兜底后的配置副本。
+func (c AgentConfig) Normalized() AgentConfig { return c.normalized() }
+
+// EngineTimeout 返回指定引擎的超时配置。
+func (c AgentConfig) EngineTimeout(name string) time.Duration { return c.normalized().timeoutFor(name) }
+
 // Config 返回规范化后的配置副本。
 func (r *AgentRuntime) Config() AgentConfig {
 	if r == nil {
