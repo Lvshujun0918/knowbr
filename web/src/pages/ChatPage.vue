@@ -5,6 +5,7 @@ import { api, ApiError, exportUrl } from '../api/client'
 import { errorMessage } from '../lib/utils'
 import { renderReportInline } from '../lib/report'
 import type {
+  ChatAgentInfo,
   ChatMessage,
   ChatResponse,
   Diagnosis,
@@ -23,6 +24,7 @@ const router = useRouter()
 
 const session = ref<Session | null>(null)
 const messages = ref<ChatMessage[]>([])
+const lastAgent = ref<ChatAgentInfo | null>(null)
 const loading = ref(true)
 const loadError = ref('')
 const actionError = ref('')
@@ -73,12 +75,19 @@ function scrollToBottom(): void {
 function applyResponse(res: ChatResponse): void {
   session.value = res.session
   messages.value = res.messages
+  if (res.agent) lastAgent.value = res.agent
   void nextTick(scrollToBottom)
+}
+
+function agentDurationLabel(agent: ChatAgentInfo): string {
+  const ms = agent.step.durationMs ?? 0
+  return ms > 0 ? `${(ms / 1000).toFixed(1)}s` : '规则即时'
 }
 
 async function loadChat(): Promise<void> {
   loading.value = true
   loadError.value = ''
+  lastAgent.value = null
   try {
     const res = await api.getChat(props.id)
     applyResponse(res)
@@ -223,6 +232,14 @@ watch(
       </aside>
 
       <main class="chat-right card">
+        <div v-if="lastAgent" class="chat-agent-strip" :title="lastAgent.step.reason">
+          <span class="chat-agent-strip__label">智能体决策</span>
+          <span class="tag tag--category">{{ lastAgent.step.actionLabel || lastAgent.step.action }}</span>
+          <span class="chat-agent-strip__meta">
+            {{ lastAgent.step.engineLabel || lastAgent.step.engine || 'rule' }} · {{ agentDurationLabel(lastAgent) }}
+          </span>
+          <span class="chat-agent-strip__exec">{{ lastAgent.executed ? '已执行' : '建议下一步' }}</span>
+        </div>
         <div ref="listRef" class="chat-messages" aria-live="polite">
           <div v-for="msg in messages" :key="msg.id" class="chat-row" :class="`chat-row--${msg.role}`">
             <template v-if="msg.kind === 'text'">
@@ -519,6 +536,28 @@ watch(
   min-height: 70vh;
   min-width: 0;
   padding: 0;
+}
+.chat-agent-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px var(--sp-4);
+  border-bottom: 1px solid var(--c-line);
+  background: var(--c-surface-2);
+  font-size: var(--fs-caption);
+  color: var(--c-ink-3);
+}
+.chat-agent-strip__label {
+  color: var(--c-ink-2);
+  font-weight: 600;
+}
+.chat-agent-strip__meta {
+  color: var(--c-ink-3);
+}
+.chat-agent-strip__exec {
+  margin-left: auto;
+  color: var(--c-ink-3);
 }
 .chat-messages {
   flex: 1;

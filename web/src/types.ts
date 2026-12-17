@@ -488,6 +488,20 @@ export interface ChatResponse {
   ok: boolean
   messages: ChatMessage[]
   session: Session
+  agent?: ChatAgentInfo
+}
+
+/** 对话动作附带的最近一次智能体决策信息。 */
+export interface ChatAgentInfo {
+  step: AgentStep
+  executed: boolean
+  note?: string
+  fallbacks?: AgentFallback[]
+  usage?: {
+    promptTokens: number
+    completionTokens: number
+    totalTokens: number
+  }
 }
 
 /* ---------------- 会话与记录 ---------------- */
