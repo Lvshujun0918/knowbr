@@ -24,8 +24,8 @@ import (
 const reactMaxSteps = 5
 
 const (
-	reactPromptID      = "decision.react"
-	reactPromptVersion = "v1"
+	reactPromptID      = PromptDecisionReAct
+	reactPromptVersion = PromptVersionV1
 )
 
 // reactTool 把统一注册的只读工具适配成 eino 工具：只把事实返回给模型，不写库、不改状态。
@@ -133,6 +133,10 @@ func (c *LLMClient) DecideWithReActOptions(ctx context.Context, in AgentInput, b
 		return base, fmt.Errorf("构建 ReAct 代理失败：%w", err)
 	}
 
+	systemPrompt, userPrompt, err := buildReactPrompt(in, candidates)
+	if err != nil {
+		return base, fmt.Errorf("渲染 ReAct 提示失败：%w", err)
+	}
 	if onEvent != nil {
 		onEvent(AgentEvent{Type: "thinking", Message: "模型正在安排要核对的信息"})
 	}
@@ -150,7 +154,7 @@ func (c *LLMClient) DecideWithReActOptions(ctx context.Context, in AgentInput, b
 				if usage.TotalTokens > 0 || usage.PromptTokens > 0 || usage.CompletionTokens > 0 {
 					collector.Record(CallUsage{
 						Capability: "agent.react", Model: c.cfg.Model,
-						PromptID: reactPromptID, PromptVersion: reactPromptVersion, Usage: usage,
+						PromptID: PromptDecisionReAct, PromptVersion: PromptVersionV1, Usage: usage,
 					})
 				}
 				return ctx
@@ -159,8 +163,8 @@ func (c *LLMClient) DecideWithReActOptions(ctx context.Context, in AgentInput, b
 		generateOpts = append(generateOpts, agent.WithComposeOptions(compose.WithCallbacks(react.BuildAgentCallback(handler, nil))))
 	}
 	out, err := ag.Generate(ctx, []*schema.Message{
-		schema.SystemMessage(reactSystemPrompt()),
-		schema.UserMessage(reactUserPrompt(in, candidates)),
+		schema.SystemMessage(systemPrompt),
+		schema.UserMessage(userPrompt),
 	}, generateOpts...)
 	if err != nil {
 		return base, fmt.Errorf("ReAct 代理执行失败：%w", err)
@@ -199,15 +203,8 @@ func reactToolsWithBudget(in AgentInput, candidates []string, onEvent func(Agent
 	return tools, trace
 }
 
-func reactSystemPrompt() string {
-	return "你是教学流程的调度器。先用工具核对事实，再从 permitted_actions 返回的动作里选一个作为下一步。" +
-		"不得跳过流程：证据不足要先补材料，迁移题未作答不能结束。" +
-		"不得引入未提供的数字，不得编造工具之外的事实。\n" +
-		"你可以调用的只读工具：\n" + toolsForPrompt() + "\n" +
-		"核对完成后只输出 JSON：{\"action\":\"动作代码\",\"reason\":\"一句理由\"}。"
-}
-
-func reactUserPrompt(in AgentInput, candidates []string) string {
+// buildReactPrompt 从版本化提示模板生成 ReAct 的系统与用户提示。
+func buildReactPrompt(in AgentInput, candidates []string) (system, user string, err error) {
 	taskType := in.TaskType
 	if taskType == "" {
 		taskType = in.Diagnosis.TaskType
@@ -217,7 +214,13 @@ func reactUserPrompt(in AgentInput, candidates []string) string {
 	for _, c := range unresolved {
 		points = append(points, c.KnowledgePoint)
 	}
-	return fmt.Sprintf("任务类型：%s\n学习状态：%s\n主要问题：%s\n尚未解决的知识点：%s\n可选动作：%s\n请核对后给出决定。",
-		content.TaskTypeLabel(taskType), in.Status, in.Diagnosis.MainIssue,
-		strings.Join(points, "、"), strings.Join(candidates, "、"))
+	vars := map[string]any{
+		"Tools":      toolsForPrompt(),
+		"TaskType":   content.TaskTypeLabel(taskType),
+		"Status":     in.Status,
+		"MainIssue":  in.Diagnosis.MainIssue,
+		"Points":     strings.Join(points, "、"),
+		"Candidates": strings.Join(candidates, "、"),
+	}
+	return renderPrompt(PromptDecisionReAct, PromptVersionV1, vars)
 }

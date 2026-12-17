@@ -32,12 +32,6 @@ const (
 	AgentEngineReAct      = "eino-react"
 )
 
-// 提示版本常量在能力注册完善前先统一放在这里，trace 会记录它们。
-const (
-	singleShotPromptID      = "decision.single_shot"
-	singleShotPromptVersion = "v1"
-)
-
 // 决策来源标记。
 const (
 	AgentDecidedByRule = "rule"
@@ -524,18 +518,86 @@ func sortStrings(list []string) {
 // agentReasonMaxRunes 限制决策理由长度：理由要能一眼读完。
 const agentReasonMaxRunes = 220
 
-// DecideWithLLM 让大模型在规则引擎允许的动作集合里选一步，并写清理由。
-// 允许集合由 PermittedActions 决定，模型只能在集合内部选择，不能跳过证据与流程约束。
-func (c *LLMClient) DecideWithLLM(ctx context.Context, in AgentInput, base AgentStep) (AgentStep, error) {
-	started := time.Now()
-	if !c.Available() {
-		return base, errors.New("未配置大模型 API Key")
-	}
-	candidates := PermittedActions(in, base)
-	if len(candidates) <= 1 {
-		return base, errors.New("当前状态只有一种合规动作，保持规则决策")
-	}
+type decisionOutput struct {
+	Action string `json:"action"`
+	Reason string `json:"reason"`
+}
 
+func parseDecisionOutput(raw string) (decisionOutput, error) {
+	var parsed decisionOutput
+	if err := json.Unmarshal([]byte(extractJSONObject(raw)), &parsed); err != nil {
+		return decisionOutput{}, fmt.Errorf("决策不是有效 JSON：%w", err)
+	}
+	return decisionOutput{
+		Action: strings.TrimSpace(parsed.Action),
+		Reason: strings.TrimSpace(parsed.Reason),
+	}, nil
+}
+
+// validateDecisionOutput 是单轮与 ReAct 共用的决策校验：动作在允许集合内、理由非空、数字有据。
+func validateDecisionOutput(in AgentInput, candidates []string, out decisionOutput) error {
+	allowed := false
+	for _, candidate := range candidates {
+		if candidate == out.Action {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return fmt.Errorf("模型选择了不在允许集合里的动作「%s」", out.Action)
+	}
+	if out.Reason == "" {
+		return errors.New("模型没有给出决策理由")
+	}
+	if bad, _ := ungroundedNumber(out.Reason, agentAllowedNumbers(in)); bad != "" {
+		return fmt.Errorf("决策理由引入了未提供的数值「%s」", bad)
+	}
+	return nil
+}
+
+func decisionStepFromOutput(out decisionOutput, in AgentInput, base AgentStep, engine string, duration time.Duration) AgentStep {
+	reason := out.Reason
+	if utf8.RuneCountInString(reason) > agentReasonMaxRunes {
+		reason = truncate(reason, agentReasonMaxRunes-1)
+	}
+	step := base
+	step.Action = out.Action
+	step.ActionLabel = agentActionLabel(out.Action)
+	step.Title = agentActionTitle(out.Action)
+	step.Reason = reason
+	step.DecidedBy = AgentDecidedByLLM
+	step.Engine = engine
+	step.DurationMs = duration.Milliseconds()
+	if out.Action == AgentGiveHint {
+		step.SuggestHintLevel = nextHintLevel(in, base)
+	} else {
+		step.SuggestHintLevel = 0
+	}
+	step.CanAct = actionAutoCanAct(out.Action)
+	return step
+}
+
+type singleShotCapIn struct {
+	In         AgentInput
+	Candidates []string
+}
+
+var singleShotCapability = CapabilitySpec[singleShotCapIn, decisionOutput]{
+	Name: "agent.single_shot", PromptID: PromptDecisionSingleShot, PromptVersion: PromptVersionV1,
+	SessionID: func(in singleShotCapIn) string { return in.In.SessionID },
+	BuildVars: func(in singleShotCapIn) map[string]any {
+		return map[string]any{
+			"Facts":    buildSingleShotFacts(in.In, in.Candidates),
+			"MaxRunes": agentReasonMaxRunes,
+		}
+	},
+	Parse: parseDecisionOutput,
+	Validate: func(in singleShotCapIn, out decisionOutput) error {
+		return validateDecisionOutput(in.In, in.Candidates, out)
+	},
+}
+
+func buildSingleShotFacts(in AgentInput, candidates []string) string {
 	taskType := in.TaskType
 	if taskType == "" {
 		taskType = in.Diagnosis.TaskType
@@ -579,18 +641,25 @@ func (c *LLMClient) DecideWithLLM(ctx context.Context, in AgentInput, base Agent
 		facts.WriteString(fmt.Sprintf("历史记录里反复出现的误区：%s（%d 次）\n", repeated.Label, repeated.Count))
 	}
 	facts.WriteString("可选动作（只能从中选一个）：\n" + strings.Join(lines, "\n") + "\n")
+	return facts.String()
+}
 
-	system := "你是教学流程的调度器，只能从给定动作里选一个作为下一步，并说明为什么。" +
-		"约束：不得跳过流程（例如迁移题未作答时不能直接给答案或结束）；证据不足时优先补齐材料；" +
-		"提示已连续多轮没有进展时可以把教师介入列入候选；不得引入未提供的数字；只输出 JSON。" +
-		fmt.Sprintf("理由不超过 %d 字。", agentReasonMaxRunes)
-
-	ctx = withCallMeta(ctx, "agent.single_shot", singleShotPromptID, singleShotPromptVersion)
-	raw, err := c.Chat(ctx, system, facts.String(), in.SessionID)
+// DecideWithLLM 让大模型在规则引擎允许的动作集合里选一步，并写清理由。
+// 允许集合由 PermittedActions 决定，模型只能在集合内部选择，不能跳过证据与流程约束。
+func (c *LLMClient) DecideWithLLM(ctx context.Context, in AgentInput, base AgentStep) (AgentStep, error) {
+	started := time.Now()
+	if !c.Available() {
+		return base, errors.New("未配置大模型 API Key")
+	}
+	candidates := PermittedActions(in, base)
+	if len(candidates) <= 1 {
+		return base, errors.New("当前状态只有一种合规动作，保持规则决策")
+	}
+	out, err := ExecuteCapability(ctx, c, singleShotCapability, singleShotCapIn{In: in, Candidates: candidates})
 	if err != nil {
 		return base, err
 	}
-	return applyLLMDecisionText(raw, in, base, candidates, AgentEngineSingleShot, time.Since(started))
+	return decisionStepFromOutput(out, in, base, AgentEngineSingleShot, time.Since(started)), nil
 }
 
 // nextHintLevel 按当前状态给出下一级提示等级；模型选 give_hint 时与规则引擎保持一致。
@@ -611,49 +680,14 @@ func nextHintLevel(in AgentInput, base AgentStep) int {
 // applyLLMDecisionText 统一解析和校验单轮决策与 ReAct 决策的 JSON 输出。
 // 两条模型链路共用同一套允许集合、理由长度与数字有据校验，避免规则漂移。
 func applyLLMDecisionText(raw string, in AgentInput, base AgentStep, candidates []string, engine string, duration time.Duration) (AgentStep, error) {
-	var parsed struct {
-		Action string `json:"action"`
-		Reason string `json:"reason"`
+	out, err := parseDecisionOutput(raw)
+	if err != nil {
+		return base, err
 	}
-	if err := json.Unmarshal([]byte(extractJSONObject(raw)), &parsed); err != nil {
-		return base, fmt.Errorf("决策不是有效 JSON：%w", err)
+	if err := validateDecisionOutput(in, candidates, out); err != nil {
+		return base, err
 	}
-	action := strings.TrimSpace(parsed.Action)
-	allowed := false
-	for _, candidate := range candidates {
-		if candidate == action {
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
-		return base, fmt.Errorf("模型选择了不在允许集合里的动作「%s」", action)
-	}
-	reason := strings.TrimSpace(parsed.Reason)
-	if reason == "" {
-		return base, errors.New("模型没有给出决策理由")
-	}
-	if utf8.RuneCountInString(reason) > agentReasonMaxRunes {
-		reason = truncate(reason, agentReasonMaxRunes-1)
-	}
-	if bad, _ := ungroundedNumber(reason, agentAllowedNumbers(in)); bad != "" {
-		return base, fmt.Errorf("决策理由引入了未提供的数值「%s」", bad)
-	}
-	step := base
-	step.Action = action
-	step.ActionLabel = agentActionLabel(action)
-	step.Title = agentActionTitle(action)
-	step.Reason = reason
-	step.DecidedBy = AgentDecidedByLLM
-	step.Engine = engine
-	step.DurationMs = duration.Milliseconds()
-	if action == AgentGiveHint {
-		step.SuggestHintLevel = nextHintLevel(in, base)
-	} else {
-		step.SuggestHintLevel = 0
-	}
-	step.CanAct = actionAutoCanAct(action)
-	return step, nil
+	return decisionStepFromOutput(out, in, base, engine, duration), nil
 }
 
 // ValidateDecision 校验一个决策步骤是否遵守硬约束：动作必须在允许集合内、理由非空、数字有据。

@@ -248,15 +248,42 @@ func (c *LLMClient) chatOnce(ctx context.Context, body []byte, sessionID string)
 	return content, usage, false, nil
 }
 
-// EnhanceDiagnosis 使用大模型润色诊断的自然语言部分。
-// 约束：类别、证据、指标数值一律沿用规则引擎结果；若模型引入未提供的数据，则整段回退。
-// sessionID 用于填充额外请求头中的 {{session}}，便于服务端做路由与缓存。
-func (c *LLMClient) EnhanceDiagnosis(ctx context.Context, diag Diagnosis, in DiagnoseInput, sessionID string) (Diagnosis, error) {
-	if !c.Available() {
-		return diag, errors.New("未配置大模型 API Key")
-	}
-	system := "你是《人工智能基础》课程的教学助教，只负责把已有的诊断结论组织成更自然的教师口吻表达。" +
-		"严禁引入未提供的数据、严禁修改任何指标数值、严禁给出新的结论。只输出 JSON。"
+type diagnosisCapIn struct {
+	Diag      Diagnosis
+	In        DiagnoseInput
+	SessionID string
+}
+
+type diagnosisCapOut struct {
+	MainIssue string `json:"mainIssue"`
+	Reasoning string `json:"reasoning"`
+	NextStep  string `json:"nextStep"`
+}
+
+var diagnosisCapability = CapabilitySpec[diagnosisCapIn, diagnosisCapOut]{
+	Name: "diagnosis.enhance", PromptID: PromptDiagnosisEnhance, PromptVersion: PromptVersionV1,
+	SessionID: func(in diagnosisCapIn) string { return in.SessionID },
+	BuildVars: func(in diagnosisCapIn) map[string]any {
+		return map[string]any{"Facts": buildDiagnosisFacts(in.Diag, in.In)}
+	},
+	Parse: func(raw string) (diagnosisCapOut, error) {
+		var payload diagnosisCapOut
+		err := unmarshalJSONBlock(raw, &payload)
+		return payload, err
+	},
+	Validate: func(in diagnosisCapIn, out diagnosisCapOut) error {
+		if len([]rune(out.MainIssue)) < 6 || len([]rune(out.Reasoning)) < 10 || len([]rune(out.NextStep)) < 6 {
+			return errors.New("大模型返回内容结构不完整，已回退规则模板")
+		}
+		allowed := allowedNumbers(in.Diag, in.In)
+		if bad, _ := ungroundedNumber(out.MainIssue+" "+out.Reasoning+" "+out.NextStep, allowed); bad != "" {
+			return fmt.Errorf("大模型输出引入了未提供的数值「%s」，已回退规则模板", bad)
+		}
+		return nil
+	},
+}
+
+func buildDiagnosisFacts(diag Diagnosis, in DiagnoseInput) string {
 	var facts strings.Builder
 	facts.WriteString("学生解释：" + in.Explanation + "\n")
 	facts.WriteString("学生困惑：" + in.Question + "\n")
@@ -271,55 +298,56 @@ func (c *LLMClient) EnhanceDiagnosis(ctx context.Context, diag Diagnosis, in Dia
 	facts.WriteString("规则引擎给出的主要问题：" + diag.MainIssue + "\n")
 	facts.WriteString("规则引擎给出的诊断理由：" + diag.Reasoning + "\n")
 	facts.WriteString("规则引擎给出的下一步建议：" + diag.NextStep + "\n")
-	facts.WriteString(`请输出 JSON：{"mainIssue":"一句话主要问题","reasoning":"诊断理由","nextStep":"下一步建议"}`)
+	return facts.String()
+}
 
-	out, err := c.Chat(ctx, system, facts.String(), sessionID)
+// EnhanceDiagnosis 使用大模型润色诊断的自然语言部分。
+// 约束：类别、证据、指标数值一律沿用规则引擎结果；若模型引入未提供的数据，则整段回退。
+func (c *LLMClient) EnhanceDiagnosis(ctx context.Context, diag Diagnosis, in DiagnoseInput, sessionID string) (Diagnosis, error) {
+	out, err := ExecuteCapability(ctx, c, diagnosisCapability, diagnosisCapIn{Diag: diag, In: in, SessionID: sessionID})
 	if err != nil {
 		return diag, err
 	}
-	var payload struct {
-		MainIssue string `json:"mainIssue"`
-		Reasoning string `json:"reasoning"`
-		NextStep  string `json:"nextStep"`
-	}
-	if err := unmarshalJSONBlock(out, &payload); err != nil {
-		return diag, err
-	}
-	if len([]rune(payload.MainIssue)) < 6 || len([]rune(payload.Reasoning)) < 10 || len([]rune(payload.NextStep)) < 6 {
-		return diag, errors.New("大模型返回内容结构不完整，已回退规则模板")
-	}
-	allowed := allowedNumbers(diag, in)
-	if bad, _ := ungroundedNumber(payload.MainIssue+" "+payload.Reasoning+" "+payload.NextStep, allowed); bad != "" {
-		return diag, fmt.Errorf("大模型输出引入了未提供的数值「%s」，已回退规则模板", bad)
-	}
 	enhanced := diag
-	enhanced.MainIssue = payload.MainIssue
-	enhanced.Reasoning = payload.Reasoning
-	enhanced.NextStep = payload.NextStep
+	enhanced.MainIssue = out.MainIssue
+	enhanced.Reasoning = out.Reasoning
+	enhanced.NextStep = out.NextStep
 	enhanced.LLMUsed = true
 	enhanced.Source = "llm"
 	enhanced.LLMNote = "自然语言表达由大模型组织，指标数值与诊断类别仍来自规则引擎与程序计算。"
 	return enhanced, nil
 }
 
+type summaryCapIn struct {
+	Summary   Summary
+	SessionID string
+}
+
+var summaryCapability = CapabilitySpec[summaryCapIn, string]{
+	Name: "summary.enhance", PromptID: PromptSummaryEnhance, PromptVersion: PromptVersionV1,
+	SessionID: func(in summaryCapIn) string { return in.SessionID },
+	BuildVars: func(in summaryCapIn) map[string]any {
+		return map[string]any{"Facts": in.Summary.TeacherSummary}
+	},
+	Parse: func(raw string) (string, error) {
+		return strings.TrimSpace(raw), nil
+	},
+	Validate: func(in summaryCapIn, out string) error {
+		if len([]rune(out)) < 30 {
+			return errors.New("大模型返回内容过短，保留规则版本")
+		}
+		if bad, _ := ungroundedNumber(out, allowedNumbersFromSummary(in.Summary)); bad != "" {
+			return fmt.Errorf("大模型输出引入了未提供的数值「%s」，保留规则版本", bad)
+		}
+		return nil
+	},
+}
+
 // EnhanceSummary 使用大模型润色教师摘要（失败时保留规则版本）。
 func (c *LLMClient) EnhanceSummary(ctx context.Context, summary Summary, sessionID string) (string, error) {
-	if !c.Available() {
-		return summary.TeacherSummary, errors.New("未配置大模型 API Key")
-	}
-	system := "你是课程助教，负责把结构化学习记录改写为面向教师的简要反馈。" +
-		"只能使用给定事实，禁止编造成绩、通过率或学生画像。输出纯文本，不要 Markdown 标题。"
-	user := "结构化记录：\n" + summary.TeacherSummary + "\n请改写为 4—6 句的教师反馈。"
-	out, err := c.Chat(ctx, system, user, sessionID)
+	out, err := ExecuteCapability(ctx, c, summaryCapability, summaryCapIn{Summary: summary, SessionID: sessionID})
 	if err != nil {
 		return summary.TeacherSummary, err
-	}
-	out = strings.TrimSpace(out)
-	if len([]rune(out)) < 30 {
-		return summary.TeacherSummary, errors.New("大模型返回内容过短，保留规则版本")
-	}
-	if bad, _ := ungroundedNumber(out, allowedNumbersFromSummary(summary)); bad != "" {
-		return summary.TeacherSummary, fmt.Errorf("大模型输出引入了未提供的数值「%s」，保留规则版本", bad)
 	}
 	return out, nil
 }
@@ -461,26 +489,35 @@ type AskRequest struct {
 	StudentQ    string
 }
 
-// AnswerQuestion 让大模型在本次实验的上下文里回答学生提问。
-// 约束：只谈本任务类型；不得编造数字；材料不足时说明缺什么，而不是给结论。
-func (c *LLMClient) AnswerQuestion(ctx context.Context, req AskRequest) (string, error) {
-	if !c.Available() {
-		return "", errors.New("未配置大模型 API Key")
-	}
+type answerCapOut struct {
+	Answer string
+}
+
+var answerCapability = CapabilitySpec[AskRequest, answerCapOut]{
+	Name: "ask.answer", PromptID: PromptAnswerQuestion, PromptVersion: PromptVersionV1,
+	BuildVars: func(req AskRequest) map[string]any {
+		return map[string]any{"Facts": buildAskFacts(req), "MaxRunes": askMaxRunes}
+	},
+	Parse: func(raw string) (answerCapOut, error) {
+		answer := strings.TrimSpace(raw)
+		if answer == "" {
+			return answerCapOut{}, errors.New("模型没有给出回答")
+		}
+		return answerCapOut{Answer: answer}, nil
+	},
+	Validate: func(req AskRequest, out answerCapOut) error {
+		if bad, _ := ungroundedNumber(out.Answer, askAllowedNumbers(req)); bad != "" {
+			return fmt.Errorf("回答引入了未提供的数值「%s」，已拦下", bad)
+		}
+		return nil
+	},
+}
+
+func buildAskFacts(req AskRequest) string {
 	taskType := req.TaskType
 	if taskType == "" {
 		taskType = req.Diagnosis.TaskType
 	}
-	question := strings.TrimSpace(req.Question)
-	if question == "" {
-		return "", errors.New("请先写下你的问题")
-	}
-	for _, bad := range content.ForbiddenConcepts(taskType) {
-		if strings.Contains(question, bad) {
-			return "", fmt.Errorf("%w：「%s」不属于当前任务", ErrOutOfScope, bad)
-		}
-	}
-
 	facts := strings.Builder{}
 	fmt.Fprintf(&facts, "任务类型：%s\n", content.TaskTypeLabel(taskType))
 	if req.Title != "" {
@@ -519,28 +556,36 @@ func (c *LLMClient) AnswerQuestion(ctx context.Context, req AskRequest) (string,
 	if len(req.Revisions) > 0 {
 		fmt.Fprintf(&facts, "学生最近一次修正解释：%s\n", truncate(req.Revisions[len(req.Revisions)-1].Content, 400))
 	}
-	fmt.Fprintf(&facts, "学生现在的问题：%s\n", question)
+	fmt.Fprintf(&facts, "学生现在的问题：%s\n", strings.TrimSpace(req.Question))
+	return facts.String()
+}
 
-	system := "你是《人工智能基础》课程的实验助教，只回答与当前实验任务相关的问题。" +
-		"回答要具体、短，优先引用学生自己提交的数据；不得编造未提供的数字；" +
-		"材料不足以回答时，直接说明还缺什么，不要给猜测性结论；" +
-		"不要替学生写代码，也不要给出迁移题的参考答案；" +
-		"输出纯文本，不要用 Markdown 标记（星号、井号、反引号），分点用换行与 1. 2. 编号；" +
-		fmt.Sprintf("全文不超过 %d 字。", askMaxRunes)
-
-	raw, err := c.Chat(ctx, system, facts.String(), "")
+// AnswerQuestion 让大模型在本次实验的上下文里回答学生提问。
+// 约束：只谈本任务类型；不得编造数字；材料不足时说明缺什么，而不是给结论。
+func (c *LLMClient) AnswerQuestion(ctx context.Context, req AskRequest) (string, error) {
+	if !c.Available() {
+		return "", errors.New("未配置大模型 API Key")
+	}
+	taskType := req.TaskType
+	if taskType == "" {
+		taskType = req.Diagnosis.TaskType
+	}
+	question := strings.TrimSpace(req.Question)
+	if question == "" {
+		return "", errors.New("请先写下你的问题")
+	}
+	for _, bad := range content.ForbiddenConcepts(taskType) {
+		if strings.Contains(question, bad) {
+			return "", fmt.Errorf("%w：「%s」不属于当前任务", ErrOutOfScope, bad)
+		}
+	}
+	out, err := ExecuteCapability(ctx, c, answerCapability, req)
 	if err != nil {
 		return "", err
 	}
-	answer := strings.TrimSpace(raw)
-	if answer == "" {
-		return "", errors.New("模型没有给出回答")
-	}
+	answer := out.Answer
 	if utf8.RuneCountInString(answer) > askMaxRunes+80 {
 		answer = truncate(answer, askMaxRunes)
-	}
-	if bad, _ := ungroundedNumber(answer, askAllowedNumbers(req)); bad != "" {
-		return "", fmt.Errorf("回答引入了未提供的数值「%s」，已拦下", bad)
 	}
 	return answer, nil
 }

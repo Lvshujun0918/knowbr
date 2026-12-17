@@ -252,18 +252,68 @@ const (
 // hintLLMMaxRunes 限制模型重写后的提示长度：提示要短，长了就变成讲义。
 const hintLLMMaxRunes = 320
 
-// EnhanceHint 用大模型重写提示正文，事实、等级与针对的知识点仍由规则引擎确定。
-// 任何一项校验不通过都返回错误，调用方沿用规则模板文本，不会把不合规的输出发给学生。
-func (c *LLMClient) EnhanceHint(ctx context.Context, req HintRequest, base models.Hint) (models.Hint, error) {
-	if !c.Available() {
-		return base, errors.New("未配置大模型 API Key")
-	}
+type hintCapIn struct {
+	Req  HintRequest
+	Base models.Hint
+}
+
+type hintCapOut struct {
+	Content string
+	Why     string
+}
+
+var hintCapability = CapabilitySpec[hintCapIn, hintCapOut]{
+	Name: "hint.enhance", PromptID: PromptHintEnhance, PromptVersion: PromptVersionV1,
+	BuildVars: func(in hintCapIn) map[string]any {
+		return map[string]any{"Facts": buildHintFacts(in.Req, in.Base), "MaxRunes": hintLLMMaxRunes}
+	},
+	Parse: func(raw string) (hintCapOut, error) {
+		var parsed struct {
+			Content string `json:"content"`
+			Why     string `json:"why"`
+			Hint    string `json:"提示"`
+			Text    string `json:"text"`
+		}
+		if err := json.Unmarshal([]byte(extractJSONObject(raw)), &parsed); err != nil {
+			return hintCapOut{}, fmt.Errorf("提示不是有效 JSON：%w", err)
+		}
+		text := strings.TrimSpace(firstNonEmpty(parsed.Content, parsed.Hint, parsed.Text))
+		if text == "" {
+			return hintCapOut{}, errors.New("模型没有给出提示正文")
+		}
+		return hintCapOut{Content: text, Why: strings.TrimSpace(parsed.Why)}, nil
+	},
+	Validate: func(in hintCapIn, out hintCapOut) error {
+		req := in.Req
+		taskType := req.TaskType
+		if taskType == "" {
+			taskType = req.Diagnosis.TaskType
+		}
+		if utf8.RuneCountInString(out.Content) > hintLLMMaxRunes {
+			return fmt.Errorf("提示过长（%d 字），保持简短才像提示", utf8.RuneCountInString(out.Content))
+		}
+		for _, bad := range content.ForbiddenConcepts(taskType) {
+			if strings.Contains(out.Content, bad) {
+				return fmt.Errorf("提示越界到其它任务概念「%s」", bad)
+			}
+		}
+		allowed := hintAllowedNumbers(req)
+		if bad, _ := ungroundedNumber(out.Content, allowed); bad != "" {
+			return fmt.Errorf("提示引入了未提供的数值「%s」", bad)
+		}
+		if req.Level == 1 && !strings.ContainsAny(out.Content, "？?") {
+			return errors.New("一级提示应以问句收尾，只给观察方向")
+		}
+		return nil
+	},
+}
+
+func buildHintFacts(req HintRequest, base models.Hint) string {
 	taskType := req.TaskType
 	if taskType == "" {
 		taskType = req.Diagnosis.TaskType
 	}
 	archetype, _ := archetypeByCode(req.Diagnosis.PrimaryArchetype)
-
 	facts := strings.Builder{}
 	fmt.Fprintf(&facts, "任务类型：%s\n", content.TaskTypeLabel(taskType))
 	fmt.Fprintf(&facts, "提示等级：%d（1 只给观察方向，2 解释概念联系，3 给与当前任务同类的局部示例）\n", req.Level)
@@ -289,52 +339,23 @@ func (c *LLMClient) EnhanceHint(ctx context.Context, req HintRequest, base model
 		fmt.Fprintf(&facts, "已经给过的提示：%s\n", strings.Join(levels, "、"))
 	}
 	fmt.Fprintf(&facts, "规则模板当前文本（内容底稿，不要新增结论）：\n%s\n", base.Content)
+	return facts.String()
+}
 
-	system := "你是《人工智能基础》课程的实验助教，负责把一条已经确定好的分层提示改写成更自然的表达。" +
-		"必须遵守：只围绕给定的知识点与任务类型；不得引入未提供的数字；不得提及其它任务类型的概念；" +
-		"不得直接给出最终答案或完整解法；一级提示只给观察方向并以问句收尾；" +
-		fmt.Sprintf("全文不超过 %d 字。只输出 JSON，结构为 {\"content\":\"提示正文\",\"why\":\"一句理由\"}。", hintLLMMaxRunes)
-
-	raw, err := c.Chat(ctx, system, facts.String(), "")
+// EnhanceHint 用大模型重写提示正文，事实、等级与针对的知识点仍由规则引擎确定。
+// 任何一项校验不通过都返回错误，调用方沿用规则模板文本，不会把不合规的输出发给学生。
+func (c *LLMClient) EnhanceHint(ctx context.Context, req HintRequest, base models.Hint) (models.Hint, error) {
+	out, err := ExecuteCapability(ctx, c, hintCapability, hintCapIn{Req: req, Base: base})
 	if err != nil {
 		return base, err
 	}
-	var parsed struct {
-		Content string `json:"content"`
-		Why     string `json:"why"`
-		Hint    string `json:"提示"`
-		Text    string `json:"text"`
+	result := base
+	result.Content = out.Content
+	if out.Why != "" {
+		result.Why = truncate(out.Why, 180)
 	}
-	if err := json.Unmarshal([]byte(extractJSONObject(raw)), &parsed); err != nil {
-		return base, fmt.Errorf("提示不是有效 JSON：%w", err)
-	}
-	text := strings.TrimSpace(firstNonEmpty(parsed.Content, parsed.Hint, parsed.Text))
-	if text == "" {
-		return base, errors.New("模型没有给出提示正文")
-	}
-	if utf8.RuneCountInString(text) > hintLLMMaxRunes {
-		return base, fmt.Errorf("提示过长（%d 字），保持简短才像提示", utf8.RuneCountInString(text))
-	}
-	for _, bad := range content.ForbiddenConcepts(taskType) {
-		if strings.Contains(text, bad) {
-			return base, fmt.Errorf("提示越界到其它任务概念「%s」", bad)
-		}
-	}
-	allowed := hintAllowedNumbers(req)
-	if bad, _ := ungroundedNumber(text, allowed); bad != "" {
-		return base, fmt.Errorf("提示引入了未提供的数值「%s」", bad)
-	}
-	if req.Level == 1 && !strings.ContainsAny(text, "？?") {
-		return base, errors.New("一级提示应以问句收尾，只给观察方向")
-	}
-
-	out := base
-	out.Content = text
-	if why := strings.TrimSpace(parsed.Why); why != "" {
-		out.Why = truncate(why, 180)
-	}
-	out.Source = HintSourceLLM
-	return out, nil
+	result.Source = HintSourceLLM
+	return result, nil
 }
 
 // hintAllowedNumbers 汇总提示里允许出现的数字：指标、诊断文本、学生原话与模板本身。
