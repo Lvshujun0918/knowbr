@@ -1,27 +1,13 @@
 import type {
-  AgentDecisionResponse,
-  AgentRunsResponse,
-  AskResponse,
-  AgentStepResponse,
   ApiErrorBody,
-  DeleteResponse,
-  DemoCasesResponse,
-  HintResponse,
-  MetaResponse,
-  MetricsComputeRequest,
-  MetricsComputeResponse,
-  RevisionResponse,
   ChatResponse,
+  DeleteResponse,
   MaterialResponse,
+  MetaResponse,
   SessionListResponse,
   SessionResponse,
-  Submission,
-  SummaryResponse,
   TeacherOverviewResponse,
   TeacherReviewResponse,
-  TransferCompleteResponse,
-  TransferQuestionResponse,
-  TransferResponse,
 } from '../types'
 
 /** 统一 API 错误：message 始终为可直接展示的中文提示。 */
@@ -88,13 +74,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getMeta: () => request<MetaResponse>('/api/meta'),
 
-  getDemoCases: () => request<DemoCasesResponse>('/api/demo-cases'),
-
-  computeMetrics: (body: MetricsComputeRequest) =>
-    request<MetricsComputeResponse>('/api/metrics/compute', { method: 'POST', body: JSON.stringify(body) }),
-
-  createSession: (submission: Submission) =>
-    request<SessionResponse>('/api/sessions', { method: 'POST', body: JSON.stringify(submission) }),
+  createDemoMaterial: () => request<MaterialResponse>('/api/demo/materials', { method: 'POST', body: '{}' }),
 
   // 上传报告材料（MinerU 外部解析）与两页对话流程
   createMaterialFile: (file: File, title = '') => {
@@ -133,71 +113,10 @@ export const api = {
 
   listSessions: () => request<SessionListResponse>('/api/sessions'),
 
-  getSession: (id: string) => request<SessionResponse>(`/api/sessions/${encodeURIComponent(id)}`),
-
   deleteSession: (id: string) =>
     request<DeleteResponse>(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   clearSessions: () => request<DeleteResponse>('/api/sessions', { method: 'DELETE' }),
-
-  addHint: (id: string, level: number) =>
-    request<HintResponse>(`/api/sessions/${encodeURIComponent(id)}/hints`, {
-      method: 'POST',
-      body: JSON.stringify({ level, requestedByStudent: true }),
-    }),
-
-  askAgent: (id: string, question: string) =>
-    request<AskResponse>(`/api/sessions/${encodeURIComponent(id)}/ask`, {
-      method: 'POST',
-      body: JSON.stringify({ question }),
-    }),
-
-  addRevision: (id: string, content: string) =>
-    request<RevisionResponse>(`/api/sessions/${encodeURIComponent(id)}/revisions`, {
-      method: 'POST',
-      body: JSON.stringify({ content }),
-    }),
-
-  // 智能体：先看决策（无副作用），再执行一跳（可能自动给出提示或标记教师介入）。
-  getAgent: (id: string) =>
-    request<AgentDecisionResponse>(`/api/sessions/${encodeURIComponent(id)}/agent`),
-
-  agentStep: (id: string) =>
-    request<AgentStepResponse>(`/api/sessions/${encodeURIComponent(id)}/agent/step`, {
-      method: 'POST',
-      body: '{}',
-    }),
-
-  agentRuns: (id: string, limit = 10) =>
-    request<AgentRunsResponse>(
-      `/api/sessions/${encodeURIComponent(id)}/agent/runs?limit=${encodeURIComponent(String(limit))}`,
-    ),
-
-  transferQuestion: (id: string) =>
-    request<TransferQuestionResponse>(`/api/sessions/${encodeURIComponent(id)}/transfer/question`, {
-      method: 'POST',
-      body: '{}',
-    }),
-
-  transferAnswer: (id: string, answer: string) =>
-    request<TransferResponse>(`/api/sessions/${encodeURIComponent(id)}/transfer/answer`, {
-      method: 'POST',
-      body: JSON.stringify({ answer }),
-    }),
-
-  transferReference: (id: string) =>
-    request<TransferResponse>(`/api/sessions/${encodeURIComponent(id)}/transfer/reference`, {
-      method: 'POST',
-      body: '{}',
-    }),
-
-  transferComplete: (id: string) =>
-    request<TransferCompleteResponse>(`/api/sessions/${encodeURIComponent(id)}/transfer/complete`, {
-      method: 'POST',
-      body: '{}',
-    }),
-
-  getSummary: (id: string) => request<SummaryResponse>(`/api/sessions/${encodeURIComponent(id)}/summary`),
 
   getTeacherOverview: () => request<TeacherOverviewResponse>('/api/teacher/overview'),
 
@@ -213,6 +132,8 @@ export const api = {
       method: 'DELETE',
     }),
 }
+
+export const demoReportUrl = '/api/demo/report.pdf'
 
 /** 导出下载地址（浏览器直接触发下载）。 */
 export function exportUrl(id: string, format: 'md' | 'txt'): string {

@@ -190,7 +190,10 @@ onBeforeUnmount(() => {
         </p>
         <div class="help-hero__actions">
           <UButton to="/app" color="primary" size="lg" icon="i-lucide-upload">开始上传报告</UButton>
-          <UButton to="/records" color="neutral" variant="outline" size="lg" icon="i-lucide-clipboard-list">
+          <UButton to="/app?demo=1" color="neutral" variant="outline" size="lg" icon="i-lucide-circle-play">
+            体验演示模式
+          </UButton>
+          <UButton to="/records" color="neutral" variant="ghost" size="lg" icon="i-lucide-clipboard-list">
             查看学习记录
           </UButton>
         </div>
@@ -228,7 +231,7 @@ onBeforeUnmount(() => {
             <span class="help-section__icon"><UIcon name="i-lucide-lightbulb" aria-hidden="true" /></span>
             <div>
               <h2 id="help-quick-title" class="help-section__title">快速上手</h2>
-              <p class="help-section__desc">四步走完第一轮，建议先用一份不包含个人信息的报告试用。</p>
+              <p class="help-section__desc">四步走完第一轮；也可以直接点「体验演示模式」，用内置演示 PDF 先看一遍完整流程。</p>
             </div>
           </header>
           <div class="quick-grid">

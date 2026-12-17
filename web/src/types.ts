@@ -1,4 +1,4 @@
-// 与 docs/API_CONTRACT.md（冻结版 v1）及 server/ 真实返回对齐的接口定义。
+// 与 docs/API_CONTRACT.md（冻结版 v2）及 server/ 真实返回对齐的接口定义。
 // 字段可空性按服务端实际行为标注：Go 的 json.RawMessage + omitempty 在为空时整个字段缺席；
 // 部分切片字段（如 completeness.missing、transfer.missingPoints）为空时返回 null。
 
@@ -121,37 +121,6 @@ export interface MetaResponse extends Meta {
   ok: boolean
 }
 
-/* ---------------- 演示案例 ---------------- */
-
-export interface DemoSubmission {
-  experimentTitle: string
-  experimentGoal: string
-  datasetDescription: string
-  modelName: string
-  codeSnippet: string
-  executionLog: string
-  confusionMatrixText: string
-  classLabels: string[]
-  metricsText: string
-  studentInitialExplanation: string
-  question: string
-}
-
-export interface DemoCase {
-  id: string
-  name: string
-  description: string
-  dataNotice: string
-  expectedFocus: string[]
-  submission: DemoSubmission
-}
-
-export interface DemoCasesResponse {
-  ok: boolean
-  notice: string
-  cases: DemoCase[]
-}
-
 /* ---------------- 混淆矩阵与指标 ---------------- */
 
 export interface ClassMetric {
@@ -185,38 +154,6 @@ export interface MatrixMetrics {
   notes: string[]
   zeroRecallClasses: string[]
   imbalanced: boolean
-}
-
-export interface MetricsComputeRequest {
-  confusionMatrix?: number[][]
-  confusionMatrixText?: string
-  classLabels?: string[]
-}
-
-export interface MetricsComputeResponse {
-  ok: boolean
-  metrics: MatrixMetrics | null
-  labels?: string[]
-  message?: string
-}
-
-/* ---------------- 提交材料 ---------------- */
-
-export interface Submission {
-  experimentTitle?: string
-  experimentGoal?: string
-  datasetDescription?: string
-  modelName?: string
-  codeSnippet?: string
-  executionLog?: string
-  confusionMatrix?: number[][]
-  confusionMatrixText?: string
-  classLabels?: string[]
-  metricsText?: string
-  studentInitialExplanation: string
-  question?: string
-  demoCaseId?: string
-  useLLM?: boolean
 }
 
 /* ---------------- 诊断 ---------------- */
@@ -528,6 +465,7 @@ export interface Material {
   status: 'parsing' | 'parsed' | 'failed' | string
   error?: string
   parseSource: string
+  isDemo?: boolean
   markdown: string
   evidence?: EvidenceCard | null
 }
@@ -785,73 +723,6 @@ export interface AgentStep {
   traceId?: string
 }
 
-export interface HintResponse {
-  ok: boolean
-  hint: Hint
-  hints: Hint[]
-  hintState: HintState
-  alreadyProvided: boolean
-}
-
-export interface AgentDecisionResponse {
-  ok: true
-  agent: AgentStep
-}
-
-export interface AgentStepResponse {
-  ok: true
-  agent: AgentStep
-  executed: boolean
-  executedNote: string
-  hint?: Hint
-  hints: Hint[]
-  hintState: HintState
-  session: Session
-}
-
-export interface AskResponse {
-  ok: boolean
-  ask: AskTurn
-  asks: AskTurn[]
-}
-
-export interface RevisionResponse {
-  ok: boolean
-  revision: Revision
-  revisions: Revision[]
-  hintState: HintState
-  hints?: Hint[]
-  /** 智能体在修正后自动补的下一级提示；没有则为 null。 */
-  autoHint?: Hint | null
-  improved: boolean
-}
-
-export interface TransferQuestionResponse {
-  ok: boolean
-  transfer: TransferState
-  reused: boolean
-}
-
-export interface TransferResponse {
-  ok: boolean
-  transfer: TransferState
-}
-
-export interface TransferCompleteResponse {
-  ok: boolean
-  transfer: TransferState
-  summary: Summary
-  markdown: string
-  session: Session
-}
-
-export interface SummaryResponse {
-  ok: boolean
-  summary: Summary
-  markdown: string
-  teacherSummary: string
-}
-
 export interface AgentFallback {
   from: string
   to: string
@@ -880,11 +751,6 @@ export interface AgentRun {
   actionNote?: string
   promptId?: string
   promptVersion?: string
-}
-
-export interface AgentRunsResponse {
-  ok: boolean
-  runs: AgentRun[]
 }
 
 export interface AgentRecentFallback {

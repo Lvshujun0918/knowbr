@@ -100,11 +100,14 @@ onMounted(() => {
           <UButton to="/app" color="primary" size="xl" icon="i-lucide-upload">
             上传报告，开始学习诊断
           </UButton>
-          <UButton to="/records" color="neutral" variant="outline" size="xl" icon="i-lucide-clipboard-list">
-            查看学习记录
+          <UButton to="/app?demo=1" color="neutral" variant="outline" size="xl" icon="i-lucide-circle-play">
+            体验演示模式
           </UButton>
         </div>
         <div class="hero__links">
+          <UButton to="/records" color="neutral" variant="ghost" size="sm" icon="i-lucide-clipboard-list">
+            查看学习记录
+          </UButton>
           <UButton to="/teacher" color="neutral" variant="ghost" size="sm" icon="i-lucide-graduation-cap">
             教师视图
           </UButton>
@@ -280,8 +283,8 @@ onMounted(() => {
         <UButton to="/app" color="primary" size="xl" icon="i-lucide-upload">
           上传报告，开始学习诊断
         </UButton>
-        <UButton to="/records" color="neutral" variant="outline" size="xl" icon="i-lucide-clipboard-list">
-          查看学习记录
+        <UButton to="/app?demo=1" color="neutral" variant="outline" size="xl" icon="i-lucide-circle-play">
+          体验演示模式
         </UButton>
       </div>
     </section>

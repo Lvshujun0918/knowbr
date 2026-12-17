@@ -21,6 +21,14 @@ const hasSideSections = computed(
   () =>
     (props.evidence.limitations?.length ?? 0) > 0 || (props.evidence.openQuestions?.length ?? 0) > 0,
 )
+
+function plainLabel(value: string | undefined): string {
+  return (value ?? '')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/\*\*/g, '')
+    .replace(/`/g, '')
+    .trim()
+}
 </script>
 
 <template>
@@ -90,9 +98,9 @@ const hasSideSections = computed(
         <li v-for="(r, i) in evidence.keyResults" :key="i">
           <span class="evidence-card__result-mark" aria-hidden="true"></span>
           <div class="evidence-card__result-body">
-            <span class="evidence-card__label">{{ r.label }}</span>
+            <span class="evidence-card__label">{{ plainLabel(r.label) }}</span>
             <span class="evidence-card__value" v-html="inline(r.value)"></span>
-            <span v-if="r.source" class="evidence-card__source">{{ r.source }}</span>
+            <span v-if="r.source" class="evidence-card__source">{{ plainLabel(r.source) }}</span>
           </div>
         </li>
       </ul>

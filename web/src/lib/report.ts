@@ -114,6 +114,15 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 }
 md.renderer.rules.table_open = () => '<div class="report-table-wrap"><table>'
 md.renderer.rules.table_close = () => '</table></div>'
+md.renderer.rules.image = (tokens, idx) => {
+  const token = tokens[idx]
+  const src = String(token?.attrGet('src') ?? '')
+  const alt = escapeHtml((token?.children ?? []).map((child) => child.content ?? (child.type === 'softbreak' ? ' ' : '')).join(''))
+  if (/^(https?:\/\/|data:image\/)/i.test(src)) {
+    return `<figure class="report-figure"><img src="${escapeHtml(src)}" alt="${alt}" loading="lazy" /><figcaption>${alt}</figcaption></figure>`
+  }
+  return alt ? `<span class="report-figure-note">图：${alt}</span>` : ''
+}
 
 /** 把 \(...\) 与 \[...\] 归一成 $ / $$，再交给 markdown-it 渲染。 */
 function normalizeMathDelimiters(source: string): string {
@@ -125,13 +134,10 @@ function normalizeMathDelimiters(source: string): string {
 export function looksLikeLatex(source: string, fileType?: string): boolean {
   const trimmed = source.trim()
   if (trimmed === '') return false
-  // 服务端已把 .tex 转成 Markdown 时，文件类型仍是 .tex，但正文已经不含 LaTeX 结构命令。
-  const hasRawLatex =
-    trimmed.startsWith('\\documentclass') ||
-    trimmed.startsWith('\\begin{document}') ||
-    /\\section\*?\{|\\begin\{(?:equation|align|gather|itemize|tabular)\*?\}/.test(trimmed)
-  if (hasRawLatex) return true
+  if (/^(?:\\documentclass|\\begin\{document\})/.test(trimmed)) return true
+  // 服务端已把 .tex 转成 Markdown；Markdown 报告里也可能出现 align 等公式环境，不能只凭公式判成整篇 LaTeX。
   if (/^#{1,6}\s/m.test(trimmed)) return false
+  if (/\\section\*?\{|\\begin\{(?:equation|gather|itemize|tabular)\*?\}/.test(trimmed)) return true
   return Boolean(fileType && /^\.?tex$/i.test(fileType.trim()))
 }
 
@@ -323,11 +329,36 @@ function renderLatexDocument(source: string): string {
   return rendered || `<p>${escapeHtml(source.trim())}</p>`
 }
 
+function splitFrontMatter(source: string): { meta: Record<string, string>; body: string } {
+  const normalized = source.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+  if (!normalized.startsWith('---\n')) return { meta: {}, body: normalized }
+  const end = normalized.indexOf('\n---', 4)
+  if (end < 0) return { meta: {}, body: normalized }
+  const block = normalized.slice(4, end)
+  const rest = normalized.slice(end + 4).replace(/^\n+/, '')
+  const meta: Record<string, string> = {}
+  for (const line of block.split('\n')) {
+    const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line.trim())
+    if (match && match[1] && match[2] !== undefined) {
+      meta[match[1]] = match[2].replace(/^["']|["']$/g, '').replace(/[。.]$/, '')
+    }
+  }
+  return { meta, body: rest }
+}
+
 export function renderReport(content: string, fileType?: string): string {
   const source = content ?? ''
   if (source.trim() === '') return ''
   if (looksLikeLatex(source, fileType)) return renderLatexDocument(source)
-  return md.render(normalizeMathDelimiters(source))
+  const { meta, body } = splitFrontMatter(source)
+  let html = md.render(normalizeMathDelimiters(body))
+  const title = meta.title?.trim()
+  if (title) {
+    const bylineParts = [meta.author, meta.date].filter((part) => part && part.trim() !== '')
+    const byline = bylineParts.length > 0 ? `<p>${bylineParts.map((part) => escapeHtml(part)).join(' · ')}</p>` : ''
+    html = `<header class="tex-title"><h1>${escapeHtml(title)}</h1>${byline}</header>\n${html}`
+  }
+  return html
 }
 
 export function renderReportInline(content: string): string {

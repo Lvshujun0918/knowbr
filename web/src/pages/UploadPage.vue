@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { api, ApiError } from '../api/client'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api, ApiError, demoReportUrl } from '../api/client'
 import { errorMessage } from '../lib/utils'
 import type { Material } from '../types'
 import AlertBox from '../components/AlertBox.vue'
 import EvidenceCardView from '../components/EvidenceCardView.vue'
 import ReportPreview from '../components/ReportPreview.vue'
 
+const route = useRoute()
 const router = useRouter()
 
 const selectedFile = ref<File | null>(null)
@@ -16,6 +17,7 @@ const material = ref<Material | null>(null)
 const busy = ref(false)
 const actionError = ref('')
 const confirming = ref(false)
+const demoLoading = ref(false)
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
@@ -98,6 +100,42 @@ function resetMaterial(): void {
   fileInputKey.value += 1
 }
 
+const isDemo = computed(() => material.value?.isDemo === true)
+
+async function loadDemoMaterial(): Promise<void> {
+  demoLoading.value = true
+  actionError.value = ''
+  stopPolling()
+  try {
+    const res = await api.createDemoMaterial()
+    material.value = res.material
+  } catch (err) {
+    actionError.value = err instanceof ApiError ? err.message : errorMessage(err)
+  } finally {
+    demoLoading.value = false
+  }
+}
+
+function exitDemo(): void {
+  stopPolling()
+  material.value = null
+  actionError.value = ''
+  selectedFile.value = null
+  fileInputKey.value += 1
+  void router.replace('/app')
+}
+
+watch(
+  () => route.query.demo,
+  (value) => {
+    if (value === '1' && material.value?.isDemo !== true) void loadDemoMaterial()
+  },
+)
+
+onMounted(() => {
+  if (route.query.demo === '1') void loadDemoMaterial()
+})
+
 onBeforeUnmount(stopPolling)
 </script>
 
@@ -118,7 +156,15 @@ onBeforeUnmount(stopPolling)
       {{ actionError }}
     </AlertBox>
 
-    <template v-if="!material">
+    <section v-if="demoLoading" class="card demo-loading" aria-live="polite">
+      <span class="spinner" aria-hidden="true"></span>
+      <div>
+        <h2 class="card__title">正在载入内置演示报告…</h2>
+        <p class="card__desc">使用预置的人机 A Lab5 实验报告 PDF 与解析结果，稍候会自动显示证据卡。</p>
+      </div>
+    </section>
+
+    <template v-else-if="!material">
       <section class="card upload-only">
         <h2 class="card__title title-with-icon">
           <span class="title-icon"><UIcon name="i-lucide-cloud-upload" /></span>
@@ -149,19 +195,31 @@ onBeforeUnmount(stopPolling)
     </template>
 
     <template v-else>
+      <AlertBox v-if="isDemo" kind="info" title="演示模式">
+        当前载入的是系统内置演示 PDF（浙大人机 A Lab5 实验报告），用于直接体验解析结果、证据卡与对话式学习。
+      </AlertBox>
+
       <section class="card material-status">
         <div class="material-status__row">
           <div>
             <h2 class="card__title title-with-icon">
               <span class="title-icon"><UIcon name="i-lucide-file-text" /></span>
               {{ material.title || '报告材料' }}
+              <span v-if="isDemo" class="tag tag--demo">演示报告</span>
             </h2>
             <p class="card__desc material-status__meta">
               {{ material.sourceName }} · {{ material.fileType || '文本' }}
               <template v-if="material.parseSource"> · 解析方式 {{ material.parseSource }}</template>
             </p>
           </div>
-          <UButton type="button" color="neutral" variant="ghost" size="sm" icon="i-lucide-rotate-ccw" @click="resetMaterial">重新上传</UButton>
+          <div class="material-status__actions">
+            <UButton v-if="isDemo" :href="demoReportUrl" target="_blank" color="neutral" variant="outline" size="sm" icon="i-lucide-file-text">
+              查看内置 PDF
+            </UButton>
+            <UButton type="button" color="neutral" variant="ghost" size="sm" icon="i-lucide-rotate-ccw" @click="isDemo ? exitDemo() : resetMaterial()">
+              {{ isDemo ? '上传自己的报告' : '重新上传' }}
+            </UButton>
+          </div>
         </div>
 
         <p v-if="isParsing" class="state-inline material-status__parsing">
@@ -219,11 +277,22 @@ onBeforeUnmount(stopPolling)
   font-size: var(--fs-small);
   color: var(--c-ink-3);
 }
+.demo-loading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
 .material-status__row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sp-4);
+}
+.material-status__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .material-status__meta {
   font-family: var(--font-mono);

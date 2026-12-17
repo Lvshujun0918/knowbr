@@ -62,9 +62,9 @@ function askClear(): void {
   pending.value = { kind: 'clear' }
 }
 
-/** 从上传报告进入对话的记录回到对话页；旧的手动填表记录仍进五步会话页。 */
-function recordLink(record: RecordDTO): string {
-  return record.materialId ? `/chat/${record.id}` : `/session/${record.id}`
+/** 从上传报告进入对话的记录打开对话页；旧记录只保留列表信息。 */
+function recordLink(record: RecordDTO): string | null {
+  return record.materialId ? `/chat/${record.id}` : null
 }
 
 async function runConfirm(): Promise<void> {
@@ -163,9 +163,11 @@ onMounted(load)
           <tbody>
             <tr v-for="r in records" :key="r.id">
               <td>
-                <RouterLink :to="recordLink(r)" class="record-title">{{ r.title }}</RouterLink>
+                <RouterLink v-if="recordLink(r)" :to="recordLink(r)!" class="record-title">{{ r.title }}</RouterLink>
+                <span v-else class="record-title">{{ r.title }}</span>
                 <div class="tag-row">
-                  <span v-if="r.isDemo" class="tag tag--demo">模拟案例</span>
+                  <span v-if="r.isDemo" class="tag tag--demo">演示报告</span>
+                  <span v-if="!recordLink(r)" class="tag tag--neutral">历史记录</span>
                   <span v-if="r.teacherIntervention" class="tag tag--danger">建议教师介入</span>
                 </div>
               </td>
@@ -181,7 +183,7 @@ onMounted(load)
               <td class="table__nowrap">{{ transferScoreText(r.transferScore, r.transferMaxScore) }}</td>
               <td class="table__nowrap">
                 <div class="row-actions">
-                  <UButton :to="recordLink(r)" color="neutral" variant="ghost" size="xs" trailing-icon="i-lucide-chevron-right">查看详情</UButton>
+                  <UButton v-if="recordLink(r)" :to="recordLink(r)!" color="neutral" variant="ghost" size="xs" trailing-icon="i-lucide-chevron-right">查看详情</UButton>
                   <UButton type="button" color="error" variant="ghost" size="xs" icon="i-lucide-trash" :loading="deletingId === r.id" @click="askRemove(r)">
                     {{ deletingId === r.id ? '删除中…' : '删除' }}
                   </UButton>

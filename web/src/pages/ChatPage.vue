@@ -32,6 +32,9 @@ const composerMode = ref<'ask' | 'revision'>('ask')
 const transferAnswers = reactive<Record<number, string>>({})
 const listRef = ref<HTMLDivElement | null>(null)
 
+const DEMO_STARTER =
+  '我认为 LSTM 的训练损失从 1.72 平稳下降到 1.42，说明训练稳定、梯度裁剪有效，模型可以直接用于任意长度的文本生成。'
+
 const evidence = computed(() => session.value?.material?.evidence ?? null)
 const reportMarkdown = computed(() => session.value?.material?.markdown ?? '')
 const hasExplanation = computed(() => (session.value?.experiment.studentInitialExplanation ?? '').trim() !== '')
@@ -182,6 +185,10 @@ watch(
     </div>
 
     <div v-else-if="session" class="chat-layout">
+      <div v-if="session.isDemo" class="chat-demo-banner">
+        <AlertBox kind="info" title="演示模式">{{ session.dataNotice || '当前是系统内置演示报告，用于体验对话式学习完整流程。' }}</AlertBox>
+      </div>
+
       <aside class="chat-left">
         <section class="card project-card">
           <h2 class="card__title title-with-icon">
@@ -412,6 +419,15 @@ watch(
             </button>
           </div>
           <p v-else class="composer-hint">首条回复会作为你自己的实验解释，系统随后给出诊断与追问。</p>
+          <div v-if="session.isDemo && !hasExplanation" class="demo-starter">
+            <div>
+              <strong>演示提示</strong>
+              <p>可以点击右侧填入一条示例解释，再发送查看诊断与追问。</p>
+            </div>
+            <UButton type="button" color="neutral" variant="outline" size="sm" icon="i-lucide-sparkles" @click="input = DEMO_STARTER">
+              填入演示回答
+            </UButton>
+          </div>
           <UTextarea
             v-model="input"
             class="w-full"
@@ -452,6 +468,9 @@ watch(
   border: 1px solid var(--c-line);
   border-radius: var(--r-sm);
   background: var(--c-surface);
+}
+.chat-demo-banner {
+  grid-column: 1 / -1;
 }
 .chat-head__title {
   flex: 1;
@@ -663,6 +682,27 @@ watch(
   margin: 0;
   font-size: var(--fs-caption);
   color: var(--c-ink-3);
+}
+.demo-starter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-primary-line);
+  border-radius: var(--r-sm);
+  background: var(--c-primary-soft);
+}
+.demo-starter strong {
+  display: block;
+  color: var(--c-primary-strong);
+  font-size: var(--fs-caption);
+}
+.demo-starter p {
+  margin: 2px 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
 }
 .composer-foot {
   display: flex;

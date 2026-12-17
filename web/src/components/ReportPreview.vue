@@ -262,6 +262,27 @@ const summaryIcon = computed(() => (isLatex.value || isTexFile.value ? 'i-lucide
   border-bottom: 0;
 }
 
+.report-rendered :deep(.report-figure) {
+  margin: 14px 0;
+  text-align: center;
+}
+
+.report-rendered :deep(.report-figure img) {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+}
+
+.report-rendered :deep(.report-figure figcaption),
+.report-rendered :deep(.report-figure-note) {
+  display: block;
+  margin-top: 6px;
+  color: var(--c-ink-3);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+}
+
 .report-rendered :deep(a) {
   color: var(--c-primary);
   text-decoration: underline;

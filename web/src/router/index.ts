@@ -1,7 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 const HomePage = () => import('../pages/HomePage.vue')
-const SessionPage = () => import('../pages/SessionPage.vue')
 const RecordsPage = () => import('../pages/RecordsPage.vue')
 const TeacherPage = () => import('../pages/TeacherPage.vue')
 const HelpPage = () => import('../pages/HelpPage.vue')
@@ -25,8 +24,6 @@ export const router = createRouter({
     { path: '/', name: 'home', component: HomePage, meta: { title: '首页' } },
     { path: '/app', name: 'upload', component: UploadPage, meta: { title: '上传报告材料' } },
     { path: '/chat/:id', name: 'chat', component: ChatPage, props: true, meta: { title: '对话学习' } },
-    { path: '/submit', redirect: '/app' },
-    { path: '/session/:id', name: 'session', component: SessionPage, props: true, meta: { title: '学习会话' } },
     { path: '/records', name: 'records', component: RecordsPage, meta: { title: '学习记录' } },
     { path: '/teacher', name: 'teacher', component: TeacherPage, meta: { title: '教师视图' } },
     { path: '/help', name: 'help', component: HelpPage, meta: { title: '使用说明' } },
