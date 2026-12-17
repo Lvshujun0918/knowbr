@@ -59,6 +59,49 @@ export interface CoverageInfo {
   note: string
 }
 
+export interface AgentActionMeta {
+  code: string
+  label: string
+  title: string
+  permission: string
+  executable: boolean
+  autoCanAct: boolean
+}
+
+export interface AgentEngineMeta {
+  name: string
+  label: string
+}
+
+export interface AgentToolMeta {
+  name: string
+  purpose: string
+  desc: string
+  permission: string
+  params?: Array<{ name: string; desc: string; type: string; required: boolean }>
+}
+
+export interface AgentCapabilityMeta {
+  name: string
+  promptId: string
+  promptVersion: string
+}
+
+export interface AgentMeta {
+  eventVersion: number
+  actions: AgentActionMeta[]
+  engines: AgentEngineMeta[]
+  tools: AgentToolMeta[]
+  capabilities: AgentCapabilityMeta[]
+  config: {
+    engineOrder: string[]
+    maxSteps: number
+    toolResultMaxRunes: number
+    historyLimit: number
+    runHistoryLimit: number
+  }
+}
+
 export interface Meta {
   productName: string
   tagline: string
@@ -71,6 +114,7 @@ export interface Meta {
   honesty: string[]
   storage: StorageInfo
   coverage?: CoverageInfo
+  agent?: AgentMeta
 }
 
 export interface MetaResponse extends Meta {
@@ -529,6 +573,7 @@ export interface TeacherRecord {
   hintLevels: number[] | null
   summary: string
   intervention: boolean
+  lastRun?: AgentRun | null
 }
 
 export interface CommonIssue {
@@ -730,6 +775,64 @@ export interface SummaryResponse {
   teacherSummary: string
 }
 
+export interface AgentFallback {
+  from: string
+  to: string
+  reason: string
+}
+
+export interface AgentRun {
+  id: string
+  sessionId: string
+  createdAt: string
+  traceId: string
+  engine: string
+  engineLabel: string
+  decidedBy: string
+  action: string
+  actionLabel: string
+  fallbacks?: AgentFallback[]
+  fallbackReason?: string
+  durationMs: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  toolCalls?: AgentToolCall[]
+  decision?: AgentStep
+  actionExecuted: boolean
+  actionNote?: string
+  promptId?: string
+  promptVersion?: string
+}
+
+export interface AgentRunsResponse {
+  ok: boolean
+  runs: AgentRun[]
+}
+
+export interface AgentRecentFallback {
+  sessionId: string
+  traceId: string
+  engine: string
+  engineLabel: string
+  action: string
+  actionLabel: string
+  reason: string
+  createdAt: string
+}
+
+export interface AgentQuality {
+  totalRuns: number
+  fallbackRuns: number
+  fallbackRate: number
+  avgDurationMs: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  byEngine: Record<string, number>
+  recentFallbacks: AgentRecentFallback[]
+}
+
 export interface TeacherOverviewResponse {
   ok: boolean
   records: TeacherRecord[]
@@ -738,6 +841,7 @@ export interface TeacherOverviewResponse {
   counts: TeacherCounts
   byTaskType: TeacherTaskStat[]
   transferChecks: TeacherTransferCheck[]
+  agentQuality?: AgentQuality
   reviewOptions: TeacherVerdictOption[]
 }
 

@@ -1,5 +1,6 @@
 import type {
   AgentDecisionResponse,
+  AgentRunsResponse,
   AskResponse,
   AgentStepResponse,
   ApiErrorBody,
@@ -125,6 +126,11 @@ export const api = {
       method: 'POST',
       body: '{}',
     }),
+
+  agentRuns: (id: string, limit = 10) =>
+    request<AgentRunsResponse>(
+      `/api/sessions/${encodeURIComponent(id)}/agent/runs?limit=${encodeURIComponent(String(limit))}`,
+    ),
 
   transferQuestion: (id: string) =>
     request<TransferQuestionResponse>(`/api/sessions/${encodeURIComponent(id)}/transfer/question`, {

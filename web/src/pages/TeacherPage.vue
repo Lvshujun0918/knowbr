@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api, exportUrl } from '../api/client'
 import type {
+  AgentQuality,
   CommonIssue,
   TeacherCounts,
   TeacherRecord,
@@ -11,6 +12,7 @@ import type {
   TeacherVerdictOption,
 } from '../types'
 import { copyText, errorMessage, formatDateTime, pct } from '../lib/utils'
+import { appState, ensureMeta } from '../state'
 import AlertBox from '../components/AlertBox.vue'
 import StateBlock from '../components/StateBlock.vue'
 import UiSelect from '../components/ui/UiSelect.vue'
@@ -20,6 +22,7 @@ const commonIssues = ref<CommonIssue[]>([])
 const counts = ref<TeacherCounts | null>(null)
 const byTaskType = ref<TeacherTaskStat[]>([])
 const transferChecks = ref<TeacherTransferCheck[]>([])
+const agentQuality = ref<AgentQuality | null>(null)
 const onlyFlagged = ref(false)
 const reviewOptions = ref<TeacherVerdictOption[]>([])
 const note = ref('')
@@ -47,6 +50,21 @@ const flaggedCount = computed(() => transferChecks.value.filter((c) => c.duplica
 const visibleChecks = computed(() =>
   onlyFlagged.value ? transferChecks.value.filter((c) => c.duplicate) : transferChecks.value,
 )
+
+/** 引擎中文名来自 /api/meta，不在页面里写死引擎 switch。 */
+const engineLabels = computed(() => {
+  const m = new Map<string, string>()
+  for (const e of appState.meta?.agent?.engines ?? []) m.set(e.name, e.label)
+  return m
+})
+
+function engineLabel(name: string): string {
+  return engineLabels.value.get(name) ?? name
+}
+
+function lastRunDurationMs(item: TeacherRecord): number {
+  return item.lastRun?.durationMs ?? item.record.lastLatencyMs ?? 0
+}
 
 const titleById = computed(() => {
   const m = new Map<string, string>()
@@ -76,6 +94,7 @@ async function load(silent = false): Promise<void> {
     counts.value = res.counts
     byTaskType.value = res.byTaskType ?? []
     transferChecks.value = res.transferChecks ?? []
+    agentQuality.value = res.agentQuality ?? null
     reviewOptions.value = res.reviewOptions ?? []
     note.value = res.note
     seedDrafts(res.records)
@@ -141,6 +160,7 @@ async function clearReview(item: TeacherRecord): Promise<void> {
 }
 
 onMounted(() => {
+  void ensureMeta()
   void load()
 })
 </script>
@@ -174,6 +194,49 @@ onMounted(() => {
           <span class="stat-strip__label">模拟案例</span>
         </div>
       </div>
+
+      <section v-if="agentQuality" class="card" aria-labelledby="agent-quality-title">
+        <h2 id="agent-quality-title" class="card__title">智能体运行质量</h2>
+        <p class="side-note">基于已保存的决策运行记录统计；回退率 = 触发链上回退的运行数 / 决策运行总数，数字只来自本机记录。</p>
+        <div class="stat-strip">
+          <div class="stat-strip__item">
+            <span class="stat-strip__value">{{ agentQuality.totalRuns }}</span>
+            <span class="stat-strip__label">决策运行</span>
+          </div>
+          <div class="stat-strip__item">
+            <span class="stat-strip__value">{{ agentQuality.fallbackRuns }}</span>
+            <span class="stat-strip__label">触发回退</span>
+          </div>
+          <div class="stat-strip__item">
+            <span class="stat-strip__value">{{ pct(agentQuality.fallbackRate) }}</span>
+            <span class="stat-strip__label">回退率</span>
+          </div>
+          <div class="stat-strip__item">
+            <span class="stat-strip__value">{{ (agentQuality.avgDurationMs / 1000).toFixed(1) }}s</span>
+            <span class="stat-strip__label">平均决策耗时</span>
+          </div>
+          <div class="stat-strip__item">
+            <span class="stat-strip__value">{{ agentQuality.totalTokens }}</span>
+            <span class="stat-strip__label">累计 token</span>
+          </div>
+        </div>
+        <div v-if="Object.keys(agentQuality.byEngine).length > 0" class="tag-row">
+          <span class="tag-row__label">按引擎：</span>
+          <span v-for="(count, engine) in agentQuality.byEngine" :key="engine" class="tag tag--neutral">
+            {{ engineLabel(String(engine)) }} · {{ count }}
+          </span>
+        </div>
+        <div v-if="agentQuality.recentFallbacks.length > 0">
+          <h3 class="card__subtitle">最近回退记录</h3>
+          <ul class="list list--tight">
+            <li v-for="fb in agentQuality.recentFallbacks" :key="`${fb.traceId}-${fb.createdAt}`">
+              <RouterLink :to="`/session/${fb.sessionId}`">{{ fb.engineLabel || engineLabel(fb.engine) }}</RouterLink>
+              · {{ fb.actionLabel || fb.action }}
+              <span class="side-note">回退原因：{{ fb.reason }}</span>
+            </li>
+          </ul>
+        </div>
+      </section>
 
       <section class="card" aria-labelledby="common-title">
         <h2 id="common-title" class="card__title">共性问题（基于已保存记录）</h2>
@@ -308,10 +371,18 @@ onMounted(() => {
             <div class="kv__row">
               <dt>智能体</dt>
               <dd>
-                <span v-if="item.record.lastEngine" class="tag tag--neutral">
-                  {{ item.record.lastEngine }}
-                  <template v-if="item.record.lastLatencyMs"> · {{ (item.record.lastLatencyMs / 1000).toFixed(1) }}s</template>
-                </span>
+                <template v-if="item.lastRun || item.record.lastEngine">
+                  <span class="tag tag--neutral">
+                    {{ item.lastRun?.engineLabel || engineLabel(item.record.lastEngine || item.lastRun?.engine || '') }}
+                    <template v-if="lastRunDurationMs(item) > 0"> · {{ (lastRunDurationMs(item) / 1000).toFixed(1) }}s</template>
+                  </span>
+                  <span v-if="item.lastRun?.totalTokens" class="tag tag--neutral">{{ item.lastRun.totalTokens }} tokens</span>
+                  <span v-if="item.lastRun?.fallbackReason" class="tag tag--warning">发生回退</span>
+                  <div v-if="item.lastRun?.fallbackReason" class="side-note">
+                    回退原因：{{ item.lastRun.fallbackReason }}
+                  </div>
+                  <div v-if="item.lastRun?.traceId" class="side-note">最近动作：{{ item.lastRun.actionLabel || item.lastRun.action }} · trace {{ item.lastRun.traceId }}</div>
+                </template>
                 <span v-else>未运行</span>
               </dd>
             </div>

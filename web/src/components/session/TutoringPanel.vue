@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api } from '../../api/client'
-import type { AgentStep, AgentToolCall, AskTurn, Hint, HintState, Revision, Session, TransferState } from '../../types'
+import type { AgentRun, AgentStep, AgentToolCall, AskTurn, Hint, HintState, Revision, Session, TransferState } from '../../types'
 import { errorMessage, formatDateTime, hintLevelLabel, progressLabel, progressTagKind } from '../../lib/utils'
 import AlertBox from '../AlertBox.vue'
 import UiDisclosure from '../ui/UiDisclosure.vue'
@@ -160,6 +160,8 @@ interface AgentActionEvent {
 const timeline = ref<AgentTimelineEntry[]>([])
 let timelineSeq = 0
 const lastUsage = ref<AgentUsageEvent | null>(null)
+const runs = ref<AgentRun[]>([])
+const replay = ref<AgentRun | null>(null)
 let agentEventSource: EventSource | null = null
 
 /** 决策链路的中文名由服务端返回，界面不再按引擎代码写 switch。 */
@@ -321,6 +323,7 @@ function loadAgent(): void {
   })
   source.addEventListener('run_end', () => {
     closeAgentStream()
+    void loadRuns()
   })
   source.addEventListener('done', () => {
     closeAgentStream()
@@ -338,9 +341,23 @@ async function fetchAgentOnce(): Promise<void> {
     resetTimeline()
     agent.value = res.agent
     syncTimelineTools(res.agent)
+    void loadRuns()
   } catch (err) {
     agentError.value = errorMessage(err)
   }
+}
+
+async function loadRuns(): Promise<void> {
+  try {
+    const res = await api.agentRuns(props.session.id, 8)
+    runs.value = res.runs ?? []
+  } catch {
+    // 历史记录读取失败不影响当前决策展示。
+  }
+}
+
+function replayRun(run: AgentRun): void {
+  replay.value = replay.value?.id === run.id ? null : run
 }
 
 async function runAgentStep(): Promise<void> {
@@ -357,6 +374,7 @@ async function runAgentStep(): Promise<void> {
     }
     agentNote.value = res.executedNote
     emit('update', { hints: res.hints ?? props.session.hints, hintState: res.hintState, revisions: props.session.revisions })
+    void loadRuns()
   } catch (err) {
     agentError.value = errorMessage(err)
   } finally {
@@ -366,6 +384,7 @@ async function runAgentStep(): Promise<void> {
 
 onMounted(() => {
   loadAgent()
+  void loadRuns()
 })
 
 onBeforeUnmount(closeAgentStream)
@@ -591,6 +610,40 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
           </template>
           <p v-else-if="agentError" class="form-error" role="alert">{{ agentError }}</p>
           <p v-else class="side-note">正在读取智能体的下一步计划…</p>
+        </div>
+
+        <div class="card">
+          <h2 class="card__title">历史决策记录</h2>
+          <p class="side-note">每次决策的链路、耗时与 token 都会保存；点击「回放」查看当时的决策快照。</p>
+          <p v-if="runs.length === 0" class="side-note">还没有运行记录。</p>
+          <ol v-else class="list list--tight">
+            <li v-for="run in runs" :key="run.id">
+              <div class="tag-row">
+                <span class="tag tag--neutral">{{ run.engineLabel || run.engine }}</span>
+                <span class="tag tag--agent">{{ run.actionLabel || run.action }}</span>
+                <span v-if="run.totalTokens" class="tag tag--neutral">{{ run.totalTokens }} tokens</span>
+                <span v-if="run.fallbackReason" class="tag tag--warning">发生回退</span>
+                <time class="chat__time">{{ formatDateTime(run.createdAt) }}</time>
+              </div>
+              <p class="side-note">
+                {{ run.durationMs > 0 ? `${(run.durationMs / 1000).toFixed(1)}s` : '规则策略' }}
+                <template v-if="run.fallbackReason"> · 回退：{{ run.fallbackReason }}</template>
+              </p>
+              <button type="button" class="btn btn--ghost btn--sm" @click="replayRun(run)">
+                {{ replay?.id === run.id ? '收起回放' : '回放' }}
+              </button>
+              <div v-if="replay?.id === run.id" class="agent-replay">
+                <h3 class="card__subtitle">回放：{{ replay.engineLabel || replay.engine }} · {{ replay.actionLabel || replay.action }}</h3>
+                <p class="side-note">决策依据：{{ replay.decision?.reason || replay.actionNote || '—' }}</p>
+                <p class="side-note">{{ replay.durationMs }} ms · {{ replay.totalTokens }} tokens · trace {{ replay.traceId }}</p>
+                <ul v-if="(replay.toolCalls ?? []).length > 0" class="list list--tight">
+                  <li v-for="(tool, i) in replay.toolCalls ?? []" :key="'rt' + i">
+                    <strong>{{ tool.name }}</strong>：{{ tool.result }}
+                  </li>
+                </ul>
+              </div>
+            </li>
+          </ol>
         </div>
 
         <div class="card">
