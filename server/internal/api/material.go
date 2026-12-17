@@ -360,6 +360,11 @@ func extractLocalText(ext string, raw []byte) (string, error) {
 	switch ext {
 	case ".ipynb":
 		return notebookToMarkdown(raw)
+	case ".tex":
+		if !utf8.Valid(raw) {
+			return "", errors.New("文件不是有效的 UTF-8 文本")
+		}
+		return latexToMarkdown(string(raw)), nil
 	case ".docx":
 		return docxToText(raw)
 	case ".html", ".htm":
