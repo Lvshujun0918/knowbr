@@ -392,6 +392,10 @@ func (s *Server) newSessionFromMaterial(m *models.Material) (*models.Session, er
 	if err := s.store.Create(sess); err != nil {
 		return nil, err
 	}
+	if _, err := s.addChatMessage(sess.ID, models.ChatRoleAssistant, models.ChatKindText,
+		"我已读完这份材料，左侧是报告原文和证据卡。先说说你自己对这份报告结果的理解或最困惑的问题；如果只是想问报告里的内容，也可以直接提问。", nil); err != nil {
+		return nil, err
+	}
 	return sess, nil
 }
 

@@ -417,6 +417,11 @@ func (s *Server) AddAsk(c *gin.Context) {
 	revisions, _ := decodeJSON[[]models.Revision](sess.RevisionsJSON)
 	asks, _ := decodeJSON[[]models.AskTurn](sess.AsksJSON)
 
+	report := ""
+	mat, ev := s.sessionMaterialContext(sess)
+	if mat != nil {
+		report = selectReportExcerpt(mat.Markdown, question, 4000)
+	}
 	askCtx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer cancel()
 	answer, err := s.llm.AnswerQuestion(askCtx, services.AskRequest{
@@ -433,6 +438,8 @@ func (s *Server) AddAsk(c *gin.Context) {
 		Log:         sess.ExecutionLog,
 		Explanation: sess.StudentInitialExplanation,
 		StudentQ:    sess.StudentQuestion,
+		Report:      report,
+		Evidence:    ev,
 	})
 	if err != nil {
 		fail(c, 400, "ASK_FAILED", err.Error(), "")

@@ -32,7 +32,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&models.Session{}, &models.AgentRun{}, &models.Material{}); err != nil {
+	if err := db.AutoMigrate(&models.Session{}, &models.AgentRun{}, &models.Material{}, &models.ChatMessage{}); err != nil {
 		return nil, err
 	}
 	return &Store{db: db}, nil
@@ -99,6 +99,7 @@ func (s *Store) Delete(id string) error {
 		return ErrNotFound
 	}
 	_ = s.db.Where("session_id = ?", id).Delete(&models.AgentRun{}).Error
+	_ = s.db.Where("session_id = ?", id).Delete(&models.ChatMessage{}).Error
 	return nil
 }
 
@@ -109,6 +110,7 @@ func (s *Store) DeleteAll() (int64, error) {
 		return 0, res.Error
 	}
 	_ = s.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&models.AgentRun{}).Error
+	_ = s.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&models.ChatMessage{}).Error
 	return res.RowsAffected, nil
 }
 
@@ -129,6 +131,18 @@ func (s *Store) GetMaterial(id string) (*models.Material, error) {
 		return nil, err
 	}
 	return &m, nil
+}
+
+// CreateChatMessage 保存一条对话消息。
+func (s *Store) CreateChatMessage(m *models.ChatMessage) error { return s.db.Create(m).Error }
+
+// ListChatMessages 按写入顺序返回某会话的全部对话消息。
+func (s *Store) ListChatMessages(sessionID string) ([]models.ChatMessage, error) {
+	var list []models.ChatMessage
+	if err := s.db.Where("session_id = ?", sessionID).Order("id ASC").Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
 }
 
 // CreateAgentRun 保存一次智能体决策运行记录。

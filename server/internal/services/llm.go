@@ -487,6 +487,10 @@ type AskRequest struct {
 	Log         string
 	Explanation string
 	StudentQ    string
+	// Report 是报告原文摘录，Evidence 是解析出的证据卡；上传报告的新对话流程会传入，
+	// 旧的手动填表流程保持为空。回答中的数字仍须在材料、报告或程序结果中出现。
+	Report   string
+	Evidence *EvidenceCard
 }
 
 type answerCapOut struct {
@@ -537,6 +541,14 @@ func buildAskFacts(req AskRequest) string {
 	}
 	if req.StudentQ != "" {
 		fmt.Fprintf(&facts, "学生当时最困惑的问题：%s\n", req.StudentQ)
+	}
+	if req.Evidence != nil {
+		for _, line := range EvidenceSummaryLines(*req.Evidence) {
+			fmt.Fprintf(&facts, "报告证据：%s\n", line)
+		}
+	}
+	if strings.TrimSpace(req.Report) != "" {
+		fmt.Fprintf(&facts, "报告原文摘录：%s\n", truncate(req.Report, 4000))
 	}
 	fmt.Fprintf(&facts, "诊断结论：%s\n", req.Diagnosis.MainIssue)
 	if len(req.Diagnosis.Evidence) > 0 {
@@ -628,6 +640,22 @@ func askAllowedNumbers(req AskRequest) map[string]bool {
 	for _, h := range req.Hints {
 		for _, m := range numberPatternLLM.FindAllString(h.Content, -1) {
 			allowed[m] = true
+		}
+	}
+	// 报告原文与证据卡里的数字同样属于已提供材料，允许模型引用；写法不同（0.95 与 95）按同一数值放行。
+	for _, m := range numberPatternLLM.FindAllString(req.Report, -1) {
+		addNumberVariants(allowed, m)
+	}
+	if req.Evidence != nil {
+		for _, line := range EvidenceSummaryLines(*req.Evidence) {
+			for _, m := range numberPatternLLM.FindAllString(line, -1) {
+				addNumberVariants(allowed, m)
+			}
+		}
+		for _, f := range req.Evidence.NumericFacts {
+			for _, m := range numberPatternLLM.FindAllString(f, -1) {
+				addNumberVariants(allowed, m)
+			}
 		}
 	}
 	return allowed
