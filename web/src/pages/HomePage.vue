@@ -155,10 +155,10 @@ async function tryDemo(): Promise<void> {
           它能做什么
         </h2>
         <ul class="list">
-          <li>诊断会引用你提交的混淆矩阵、指标和解释，你没提供过的数值不会自己冒出来。</li>
-          <li>提示分三级，先指观察方向，再讲概念，最后才给局部示例。</li>
-          <li>迁移测试换一个新情境出题，先作答，再看参考答案。</li>
-          <li>一轮走完生成学习反馈，教师视图能看到摘要、共性问题和你用过的提示。</li>
+          <li><UIcon name="i-lucide-check" class="list-icon" />诊断会引用你提交的混淆矩阵、指标和解释，你没提供过的数值不会自己冒出来。</li>
+          <li><UIcon name="i-lucide-check" class="list-icon" />提示分三级，先指观察方向，再讲概念，最后才给局部示例。</li>
+          <li><UIcon name="i-lucide-check" class="list-icon" />迁移测试换一个新情境出题，先作答，再看参考答案。</li>
+          <li><UIcon name="i-lucide-check" class="list-icon" />一轮走完生成学习反馈，教师视图能看到摘要、共性问题和你用过的提示。</li>
         </ul>
       </div>
       <div class="card">
@@ -167,7 +167,9 @@ async function tryDemo(): Promise<void> {
           开始前需要知道的几件事
         </h2>
         <ul class="list">
-          <li v-for="(line, i) in meta?.honesty ?? []" :key="i">{{ line }}</li>
+          <li v-for="(line, i) in meta?.honesty ?? []" :key="i">
+            <UIcon name="i-lucide-info" class="list-icon list-icon--muted" />{{ line }}
+          </li>
         </ul>
         <AlertBox v-if="meta" kind="info" title="数据保存">
           {{ meta.storage.note }}

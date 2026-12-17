@@ -7,6 +7,15 @@
 
 @layer components {
 
+/* ---------- Nuxt UI 图标微交互 ---------- */
+.app-shell [data-slot="trailingIcon"] {
+  transition: transform var(--t-fast);
+}
+
+.app-shell [data-slot="base"]:hover [data-slot="trailingIcon"] {
+  transform: translateX(2px);
+}
+
 /* ---------- 应用骨架 ---------- */
 .app-shell {
   display: flex;
@@ -870,21 +879,23 @@
 }
 
 .home-grid .card .list > li {
-  position: relative;
-  padding-left: 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   color: var(--c-ink-2);
   font-size: var(--fs-small);
   line-height: 1.75;
 }
 
-.home-grid .card .list > li::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0.72em;
-  width: 4px;
-  height: 4px;
-  background: var(--c-primary);
+.list-icon {
+  flex: none;
+  margin-top: 0.32em;
+  color: var(--c-primary);
+  font-size: 14px;
+}
+
+.list-icon--muted {
+  color: var(--c-ink-3);
 }
 
 .home-grid .card .alert {
