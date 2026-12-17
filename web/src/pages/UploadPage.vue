@@ -11,9 +11,6 @@ const router = useRouter()
 
 const selectedFile = ref<File | null>(null)
 const fileInputKey = ref(0)
-const pasteTitle = ref('')
-const pasteContent = ref('')
-
 const material = ref<Material | null>(null)
 const busy = ref(false)
 const actionError = ref('')
@@ -82,25 +79,6 @@ async function uploadFile(): Promise<void> {
   }
 }
 
-async function parsePasted(): Promise<void> {
-  actionError.value = ''
-  if (pasteContent.value.trim() === '') {
-    actionError.value = '请先粘贴报告文本。'
-    return
-  }
-  busy.value = true
-  material.value = null
-  stopPolling()
-  try {
-    const res = await api.createMaterialText(pasteContent.value, pasteTitle.value)
-    material.value = res.material
-  } catch (err) {
-    actionError.value = err instanceof ApiError ? err.message : errorMessage(err)
-  } finally {
-    busy.value = false
-  }
-}
-
 async function confirmMaterial(): Promise<void> {
   if (!material.value || material.value.status !== 'parsed') return
   actionError.value = ''
@@ -121,8 +99,6 @@ function resetMaterial(): void {
   actionError.value = ''
   selectedFile.value = null
   fileInputKey.value += 1
-  pasteContent.value = ''
-  pasteTitle.value = ''
 }
 
 onBeforeUnmount(stopPolling)
@@ -136,7 +112,7 @@ onBeforeUnmount(stopPolling)
         上传报告材料
       </h1>
       <p class="page-lead">
-        上传实验报告或直接粘贴文本，系统先解析成证据卡，确认后进入对话。
+        上传实验报告，系统先解析成证据卡，确认后进入对话。
         PDF、Word、图片由外部 MinerU 服务解析；Markdown、TXT、IPYNB、DOCX 可本地解析。
       </p>
     </header>
@@ -146,60 +122,34 @@ onBeforeUnmount(stopPolling)
     </AlertBox>
 
     <template v-if="!material">
-      <div class="upload-grid">
-        <section class="card">
-          <h2 class="card__title title-with-icon">
-            <span class="title-icon"><UIcon name="i-lucide-cloud-upload" /></span>
-            上传文件
-          </h2>
-          <p class="card__desc">
-            支持 PDF、Word、图片、Markdown、TXT、IPYNB。上传前请自行去掉姓名、学号等个人信息。
-          </p>
-          <div class="field">
-            <label class="field__label" for="upload-file">选择报告文件</label>
-            <input
-              :key="fileInputKey"
-              id="upload-file"
-              class="input"
-              type="file"
-              accept=".pdf,.docx,.doc,.txt,.md,.markdown,.py,.ipynb,.json,.csv,.tex,.png,.jpg,.jpeg,.webp"
-              @change="onFileChange"
-            />
-            <p v-if="selectedFile" class="field__hint">已选择：{{ selectedFile.name }}（{{ Math.ceil(selectedFile.size / 1024) }} KB）</p>
-          </div>
-          <UButton type="button" color="primary" icon="i-lucide-upload" :disabled="busy || !selectedFile" :loading="busy" @click="uploadFile">
-            {{ busy ? '正在上传…' : '上传并解析' }}
-          </UButton>
-          <p class="upload-note">
-            暂不支持图片/PDF 解析时，可以改用下方的粘贴文本；也可以回到
-            <RouterLink to="/submit">旧版填表流程</RouterLink>。
-          </p>
-        </section>
-
-        <section class="card">
-          <h2 class="card__title title-with-icon">
-            <span class="title-icon"><UIcon name="i-lucide-clipboard-paste" /></span>
-            或粘贴报告文本
-          </h2>
-          <div class="field">
-            <label class="field__label" for="paste-title">报告名称（选填）</label>
-            <UInput id="paste-title" v-model="pasteTitle" type="text" placeholder="例如：云图分类实验报告" class="w-full" />
-          </div>
-          <div class="field">
-            <label class="field__label" for="paste-content">报告正文（Markdown 或纯文本）</label>
-            <UTextarea
-              id="paste-content"
-              v-model="pasteContent"
-              :rows="10"
-              :ui="{ base: 'font-mono text-[13px] leading-relaxed' }"
-              placeholder="把报告内容粘贴到这里；系统会在本地解析成证据卡，不调用外部服务。"
-            class="w-full" />
-          </div>
-          <UButton type="button" color="neutral" variant="outline" icon="i-lucide-file-text" :disabled="busy || pasteContent.trim() === ''" :loading="busy" @click="parsePasted">
-            {{ busy ? '正在解析…' : '解析粘贴文本' }}
-          </UButton>
-        </section>
-      </div>
+      <section class="card upload-only">
+        <h2 class="card__title title-with-icon">
+          <span class="title-icon"><UIcon name="i-lucide-cloud-upload" /></span>
+          上传报告文件
+        </h2>
+        <p class="card__desc">
+          支持 PDF、Word、图片、Markdown、TXT、IPYNB、DOCX。上传前请自行去掉姓名、学号等个人信息。
+        </p>
+        <div class="field">
+          <label class="field__label" for="upload-file">选择报告文件</label>
+          <input
+            :key="fileInputKey"
+            id="upload-file"
+            class="input"
+            type="file"
+            accept=".pdf,.docx,.doc,.txt,.md,.markdown,.py,.ipynb,.json,.csv,.tex,.png,.jpg,.jpeg,.webp"
+            @change="onFileChange"
+          />
+          <p v-if="selectedFile" class="field__hint">已选择：{{ selectedFile.name }}（{{ Math.ceil(selectedFile.size / 1024) }} KB）</p>
+        </div>
+        <UButton type="button" color="primary" icon="i-lucide-upload" :disabled="busy || !selectedFile" :loading="busy" @click="uploadFile">
+          {{ busy ? '正在上传…' : '上传并解析' }}
+        </UButton>
+        <p class="upload-note">
+          解析不了 PDF/图片时可以改为上传 Markdown、TXT、DOCX 文本类文件，或回到
+          <RouterLink to="/submit">旧版填表流程</RouterLink>。
+        </p>
+      </section>
     </template>
 
     <template v-else>
@@ -224,7 +174,7 @@ onBeforeUnmount(stopPolling)
         </p>
         <div v-else-if="isFailed" class="material-status__failed">
           <p class="form-error" role="alert">{{ material.error || '解析失败。' }}</p>
-          <p class="field__hint">可以换个文件重试，或回到上方粘贴报告文本；报告原文粘贴后同样能生成证据卡并进入对话。</p>
+          <p class="field__hint">可以换个文件重试，或上传 Markdown、TXT、DOCX 文本类文件；也可以回到旧版填表流程。</p>
         </div>
       </section>
 
@@ -268,11 +218,8 @@ onBeforeUnmount(stopPolling)
 .upload-page .page-head {
   margin-bottom: 0;
 }
-.upload-grid {
-  display: grid;
-  gap: var(--sp-4);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
+.upload-only {
+  max-width: 720px;
 }
 .upload-note {
   margin: var(--sp-3) 0 0;
@@ -322,7 +269,6 @@ onBeforeUnmount(stopPolling)
   word-break: break-word;
 }
 @media (max-width: 900px) {
-  .upload-grid,
   .confirm-grid {
     grid-template-columns: 1fr;
   }

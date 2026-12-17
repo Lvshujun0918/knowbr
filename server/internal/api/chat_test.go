@@ -8,12 +8,9 @@ import (
 
 func createMaterialSession(t *testing.T, h http.Handler) (string, string) {
 	t.Helper()
-	rec, body := do(t, h, http.MethodPost, "/api/materials", map[string]any{
-		"title":   "土壤湿度调查",
-		"content": testReportMarkdown,
-	})
+	rec, body := uploadFileBytes(t, h, "soil_report.md", []byte(testReportMarkdown))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("创建材料失败：%d %s", rec.Code, rec.Body.String())
+		t.Fatalf("上传材料失败：%d %s", rec.Code, rec.Body.String())
 	}
 	matID := digStr(t, body, "material", "id")
 	rec, created := do(t, h, http.MethodPost, "/api/materials/"+matID+"/sessions", nil)

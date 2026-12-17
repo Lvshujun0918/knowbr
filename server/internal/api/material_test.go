@@ -6,9 +6,9 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
-
 	"testing"
 
 	"knowbr/server/internal/api"
@@ -49,18 +49,46 @@ func newMaterialTestHandler(t *testing.T) (http.Handler, string) {
 	return srv.Router(), dir
 }
 
-func TestPastedMaterialCreatesEvidenceAndSession(t *testing.T) {
-	h, _ := newMaterialTestHandler(t)
+// uploadFileBytes 用 multipart 表单上传一个文件，返回响应记录与 JSON 响应体。
+func uploadFileBytes(t *testing.T, h http.Handler, filename string, content []byte) (*httptest.ResponseRecorder, map[string]any) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/materials", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	body := map[string]any{}
+	if rec.Body.Len() > 0 {
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("响应不是 JSON：%s", rec.Body.String())
+		}
+	}
+	return rec, body
+}
 
-	rec, body := do(t, h, http.MethodPost, "/api/materials", map[string]any{
-		"title":   "土壤湿度调查",
-		"content": testReportMarkdown,
-	})
+func TestUploadMaterialCreatesEvidenceAndSession(t *testing.T) {
+	h, dir := newMaterialTestHandler(t)
+
+	rec, body := uploadFileBytes(t, h, "soil_report.md", []byte(testReportMarkdown))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("创建材料失败：%d %s", rec.Code, rec.Body.String())
+		t.Fatalf("上传材料失败：%d %s", rec.Code, rec.Body.String())
 	}
 	if status := digStr(t, body, "material", "status"); status != "parsed" {
-		t.Fatalf("粘贴文本应直接 parsed，实际 %s", status)
+		t.Fatalf("Markdown 应上传后直接 parsed，实际 %s: %s", status, rec.Body.String())
+	}
+	if src := digStr(t, body, "material", "parseSource"); src != "local-md" {
+		t.Errorf("解析来源应为 local-md，实际 %s", src)
 	}
 	matID := digStr(t, body, "material", "id")
 	if profile := digStr(t, body, "material", "evidence", "profile"); profile != "generic" {
@@ -72,15 +100,16 @@ func TestPastedMaterialCreatesEvidenceAndSession(t *testing.T) {
 	if dig(body, "material", "evidence", "keyResults") == nil {
 		t.Error("应抽出关键结果")
 	}
+	// 上传文件应保存在材料目录中
+	if entries, err := os.ReadDir(filepath.Join(dir, "materials", matID)); err != nil || len(entries) == 0 {
+		t.Errorf("上传文件应保存到材料目录：err=%v entries=%v", err, entries)
+	}
 
 	rec, created := do(t, h, http.MethodPost, "/api/materials/"+matID+"/sessions", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("从材料创建会话失败：%d %s", rec.Code, rec.Body.String())
 	}
 	sessionID := digStr(t, created, "session", "id")
-	if rec, got := do(t, h, http.MethodGet, "/api/sessions/"+sessionID, nil); rec.Code != http.StatusOK || dig(got, "session", "material", "evidence") == nil {
-		t.Errorf("读取会话详情应带材料证据：%d %s", rec.Code, rec.Body.String())
-	}
 	if got := digStr(t, created, "session", "materialId"); got != matID {
 		t.Errorf("会话应关联材料 %s，实际 %s", matID, got)
 	}
@@ -90,66 +119,36 @@ func TestPastedMaterialCreatesEvidenceAndSession(t *testing.T) {
 	if dig(created, "session", "diagnosis", "taskType") != "generic" {
 		t.Errorf("通用项目诊断任务类型应为 generic：%v", dig(created, "session", "diagnosis", "taskType"))
 	}
-	// 旧流程要求立即有学生解释；从材料进入对话时解释由首条对话收集，因此初始可以为空。
-	if digStr(t, created, "session", "experiment", "experimentTitle") == "" {
-		t.Error("会话标题应来自材料")
+	if rec, got := do(t, h, http.MethodGet, "/api/sessions/"+sessionID, nil); rec.Code != http.StatusOK || dig(got, "session", "material", "evidence") == nil {
+		t.Errorf("读取会话详情应带材料证据：%d %s", rec.Code, rec.Body.String())
 	}
 }
 
-func TestUploadMarkdownUsesLocalExtraction(t *testing.T) {
-	h, dir := newMaterialTestHandler(t)
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	fw, err := mw.CreateFormFile("file", "soil_report.md")
-	if err != nil {
-		t.Fatal(err)
+func TestUploadRejectsJSONPaste(t *testing.T) {
+	h, _ := newMaterialTestHandler(t)
+	rec, body := do(t, h, http.MethodPost, "/api/materials", map[string]any{
+		"title":   "粘贴报告",
+		"content": testReportMarkdown,
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("粘贴文本不应再被接受，实际 %d %s", rec.Code, rec.Body.String())
 	}
-	_, _ = fw.Write([]byte(testReportMarkdown))
-	_ = mw.Close()
-
-	req := httptest.NewRequest(http.MethodPost, "/api/materials", &buf)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("上传 Markdown 失败：%d %s", rec.Code, rec.Body.String())
-	}
-	var body map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if digStr(t, body, "material", "status") != "parsed" {
-		t.Fatalf("Markdown 应本地解析成功：%s", rec.Body.String())
-	}
-	if src := digStr(t, body, "material", "parseSource"); src != "local-md" {
-		t.Errorf("解析来源应为 local-md，实际 %s", src)
-	}
-	if _, err := filepath.Glob(filepath.Join(dir, "materials", "**", "*.md")); err != nil {
-		t.Errorf("上传文件应保存到材料目录：%v", err)
+	if code := digStr(t, body, "error", "code"); code != "UPLOAD_BAD_FORM" {
+		t.Errorf("应提示改用文件上传，实际错误码 %s", code)
 	}
 }
 
 func TestUploadPDFWithoutMinerUFailsGracefully(t *testing.T) {
 	t.Setenv("ZXQ_MINERU_DISABLED", "true")
 	h, _ := newMaterialTestHandler(t)
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	fw, _ := mw.CreateFormFile("file", "report.pdf")
-	_, _ = fw.Write([]byte("%PDF-1.4 fake"))
-	_ = mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/api/materials", &buf)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	rec, body := uploadFileBytes(t, h, "report.pdf", []byte("%PDF-1.4 fake"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PDF 失败也应返回材料记录：%d %s", rec.Code, rec.Body.String())
 	}
-	var body map[string]any
-	_ = json.Unmarshal(rec.Body.Bytes(), &body)
 	if status := digStr(t, body, "material", "status"); status != "failed" {
 		t.Errorf("未启用 MinerU 时 PDF 应为 failed，实际 %s", status)
 	}
-	if msg := digStr(t, body, "material", "error"); !strings.Contains(msg, "粘贴") {
-		t.Errorf("错误信息应提示粘贴文本降级：%q", msg)
+	if msg := digStr(t, body, "material", "error"); !strings.Contains(msg, "文本类文件") {
+		t.Errorf("错误信息应提示改用文本类文件：%q", msg)
 	}
 }

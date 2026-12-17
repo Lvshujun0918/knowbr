@@ -97,13 +97,6 @@ export const api = {
     request<SessionResponse>('/api/sessions', { method: 'POST', body: JSON.stringify(submission) }),
 
   // 上传报告材料（MinerU 外部解析）与两页对话流程
-  createMaterialText: (content: string, title = '') =>
-    requestRaw<MaterialResponse>('/api/materials', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, content }),
-    }),
-
   createMaterialFile: (file: File, title = '') => {
     const form = new FormData()
     form.append('file', file)
