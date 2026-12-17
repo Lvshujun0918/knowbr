@@ -167,13 +167,16 @@ onMounted(() => {
 <template>
   <div class="page">
     <header class="page-head">
-      <h1 class="page-title">教师视图</h1>
+      <h1 class="page-title">
+        <span class="page-title__icon"><UIcon name="i-lucide-graduation-cap" /></span>
+        教师视图
+      </h1>
       <p class="page-lead">查看已保存学习记录的结构化摘要与共性问题，并对诊断结论做人工复核。</p>
     </header>
 
     <StateBlock v-if="loading" variant="loading" title="正在读取教师视图…" />
     <StateBlock v-else-if="loadError" variant="error" title="读取失败" :message="loadError">
-      <UButton type="button" color="neutral" variant="outline" @click="load()">重试</UButton>
+      <UButton type="button" color="neutral" variant="outline" icon="i-lucide-refresh-cw" @click="load()">重试</UButton>
     </StateBlock>
 
     <template v-else>
@@ -195,7 +198,10 @@ onMounted(() => {
       </div>
 
       <section v-if="agentQuality" class="card" aria-labelledby="agent-quality-title">
-        <h2 id="agent-quality-title" class="card__title">智能体运行质量</h2>
+        <h2 id="agent-quality-title" class="card__title title-with-icon">
+          <span class="title-icon"><UIcon name="i-lucide-square-activity" /></span>
+          智能体运行质量
+        </h2>
         <p class="side-note">基于已保存的决策运行记录统计；回退率 = 触发链上回退的运行数 / 决策运行总数，数字只来自本机记录。</p>
         <div class="stat-strip">
           <div class="stat-strip__item">
@@ -238,7 +244,10 @@ onMounted(() => {
       </section>
 
       <section class="card" aria-labelledby="common-title">
-        <h2 id="common-title" class="card__title">共性问题（基于已保存记录）</h2>
+        <h2 id="common-title" class="card__title title-with-icon">
+          <span class="title-icon"><UIcon name="i-lucide-list-tree" /></span>
+          共性问题（基于已保存记录）
+        </h2>
         <p v-if="commonIssues.length === 0" class="state-block__message">暂无足够记录统计共性问题。</p>
         <ul v-else class="common-list">
           <li v-for="ci in commonIssues" :key="ci.code" class="common-list__item">
@@ -255,7 +264,10 @@ onMounted(() => {
       </section>
 
       <section class="card" aria-labelledby="task-stats-title">
-        <h2 id="task-stats-title" class="card__title">按任务类型看本机记录</h2>
+        <h2 id="task-stats-title" class="card__title title-with-icon">
+          <span class="title-icon"><UIcon name="i-lucide-chart-column" /></span>
+          按任务类型看本机记录
+        </h2>
         <p class="side-note">
           只统计已有记录：用过提示才计入「平均最高提示等级」，作答并评过分才计入「平均得分率」，其余情况记作「—」。
         </p>
@@ -291,7 +303,10 @@ onMounted(() => {
       </section>
 
       <section class="card" aria-labelledby="transfer-checks-title">
-        <h2 id="transfer-checks-title" class="card__title">迁移题来源与去重</h2>
+        <h2 id="transfer-checks-title" class="card__title title-with-icon">
+          <span class="title-icon"><UIcon name="i-lucide-repeat-2" /></span>
+          迁移题来源与去重
+        </h2>
         <p class="side-note">
           题目由规则模板组合生成，生成后与示例情境、本机历史题目比对字符二元组相似度；达到阈值判为过近，需要复查。
         </p>
@@ -435,6 +450,7 @@ onMounted(() => {
                 type="button"
                 color="primary"
                 size="sm"
+                icon="i-lucide-check"
                 :loading="reviewSaving === item.record.id"
                 @click="saveReview(item)"
               >
@@ -446,6 +462,7 @@ onMounted(() => {
                 color="neutral"
                 variant="ghost"
                 size="sm"
+                icon="i-lucide-eraser"
                 :disabled="reviewSaving === item.record.id"
                 @click="clearReview(item)"
               >
@@ -455,11 +472,11 @@ onMounted(() => {
           </div>
 
           <footer class="teacher-card__foot">
-            <UButton :to="`/session/${item.record.id}`" color="neutral" variant="outline" size="sm">查看详情</UButton>
-            <UButton v-if="item.summary" type="button" color="neutral" variant="ghost" size="sm" @click="copySummary(item)">
+            <UButton :to="`/session/${item.record.id}`" color="neutral" variant="outline" size="sm" icon="i-lucide-eye">查看详情</UButton>
+            <UButton v-if="item.summary" type="button" color="neutral" variant="ghost" size="sm" icon="i-lucide-copy" @click="copySummary(item)">
               {{ copiedId === item.record.id ? '已复制' : '复制摘要' }}
             </UButton>
-            <UButton v-if="item.summary" :href="exportUrl(item.record.id, 'md')" download color="neutral" variant="ghost" size="sm">导出 Markdown</UButton>
+            <UButton v-if="item.summary" :href="exportUrl(item.record.id, 'md')" download color="neutral" variant="ghost" size="sm" icon="i-lucide-download">导出 Markdown</UButton>
           </footer>
         </article>
       </div>

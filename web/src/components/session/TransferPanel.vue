@@ -80,7 +80,7 @@ const busy = computed(() => pending.value !== '')
       <p class="state-block__message">
         迁移测试换一个新情境出题，考的还是这次的学习目标。先自己写，提交后才能看到评分依据和参考答案。
       </p>
-      <UButton type="button" color="primary" :loading="pending === 'question'" @click="startQuestion">
+      <UButton type="button" color="primary" icon="i-lucide-repeat-2" :loading="pending === 'question'" @click="startQuestion">
         {{ pending === 'question' ? '正在生成迁移题…' : '生成迁移题' }}
       </UButton>
     </div>
@@ -88,7 +88,10 @@ const busy = computed(() => pending.value !== '')
     <template v-else>
       <div class="card">
         <div class="transfer-head">
-          <h2 class="card__title">{{ transfer.topic }}</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-repeat-2" /></span>
+            {{ transfer.topic }}
+          </h2>
           <span class="tag tag--neutral">满分 {{ transfer.maxScore }} 分</span>
         </div>
         <div class="tag-row">
@@ -139,7 +142,7 @@ const busy = computed(() => pending.value !== '')
           class="w-full" />
         </div>
         <div class="form-actions">
-          <UButton type="button" color="primary" :loading="pending === 'answer'" @click="submitAnswer">
+          <UButton type="button" color="primary" icon="i-lucide-send" :loading="pending === 'answer'" @click="submitAnswer">
             {{ pending === 'answer' ? '正在提交…' : '提交答案' }}
           </UButton>
         </div>
@@ -147,7 +150,10 @@ const busy = computed(() => pending.value !== '')
 
       <template v-else>
         <div class="card">
-          <h2 class="card__title">评分结果</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-chart-column" /></span>
+            评分结果
+          </h2>
           <p class="transfer-score">
             <span class="transfer-score__value">{{ transfer.scoreLabel }}</span>
             <span v-if="transfer.scoredAt" class="transfer-score__time">{{ formatDateTime(transfer.scoredAt) }}</span>
@@ -191,7 +197,10 @@ const busy = computed(() => pending.value !== '')
         </div>
 
         <div class="card">
-          <h2 class="card__title">参考答案</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-book-open-check" /></span>
+            参考答案
+          </h2>
           <template v-if="transfer.referenceAnswer">
             <p class="transfer-reference">{{ transfer.referenceAnswer }}</p>
             <ul v-if="transfer.expectedPoints && transfer.expectedPoints.length > 0" class="list">
@@ -200,10 +209,10 @@ const busy = computed(() => pending.value !== '')
           </template>
           <p v-else class="state-block__message">参考答案只在你提交自己的答案之后显示。</p>
           <div class="form-actions">
-            <UButton v-if="!transfer.referenceAnswer" type="button" color="neutral" variant="outline" :disabled="busy" @click="showReference">
+            <UButton v-if="!transfer.referenceAnswer" type="button" color="neutral" variant="outline" icon="i-lucide-eye" :disabled="busy" @click="showReference">
               {{ pending === 'reference' ? '正在获取…' : '查看参考答案' }}
             </UButton>
-            <UButton type="button" color="primary" :loading="pending === 'complete'" @click="complete">
+            <UButton type="button" color="primary" icon="i-lucide-check-check" :loading="pending === 'complete'" @click="complete">
               {{ pending === 'complete' ? '正在生成学习反馈…' : '完成本次学习' }}
             </UButton>
           </div>

@@ -119,12 +119,15 @@ onMounted(load)
   <div class="page">
     <header class="page-head page-head--row">
       <div>
-        <h1 class="page-title">学习记录</h1>
+        <h1 class="page-title">
+          <span class="page-title__icon"><UIcon name="i-lucide-clipboard-list" /></span>
+          学习记录
+        </h1>
         <p class="page-lead">保存在本机服务端数据库中的学习过程记录。</p>
       </div>
       <div class="page-head__actions">
-        <UButton to="/submit" color="primary">开始新的学习诊断</UButton>
-        <UButton v-if="records.length > 0" type="button" color="error" variant="solid" :loading="clearing" @click="askClear">
+        <UButton to="/submit" color="primary" icon="i-lucide-plus">开始新的学习诊断</UButton>
+        <UButton v-if="records.length > 0" type="button" color="error" variant="solid" icon="i-lucide-trash" :loading="clearing" @click="askClear">
           {{ clearing ? '正在清空…' : '清空全部' }}
         </UButton>
       </div>
@@ -136,10 +139,10 @@ onMounted(load)
 
     <StateBlock v-if="loading" variant="loading" title="正在读取学习记录…" />
     <StateBlock v-else-if="loadError" variant="error" title="读取失败" :message="loadError">
-      <UButton type="button" color="neutral" variant="outline" @click="load">重试</UButton>
+      <UButton type="button" color="neutral" variant="outline" icon="i-lucide-refresh-cw" @click="load">重试</UButton>
     </StateBlock>
     <StateBlock v-else-if="records.length === 0" variant="empty" title="还没有学习记录" message="提交一次实验材料并完成诊断后，记录会显示在这里。">
-      <UButton to="/submit" color="primary">开始学习诊断</UButton>
+      <UButton to="/submit" color="primary" icon="i-lucide-plus">开始学习诊断</UButton>
     </StateBlock>
 
     <template v-else>
@@ -178,8 +181,8 @@ onMounted(load)
               <td class="table__nowrap">{{ transferScoreText(r.transferScore, r.transferMaxScore) }}</td>
               <td class="table__nowrap">
                 <div class="row-actions">
-                  <UButton :to="recordLink(r)" color="neutral" variant="ghost" size="xs">查看详情</UButton>
-                  <UButton type="button" color="error" variant="ghost" size="xs" :loading="deletingId === r.id" @click="askRemove(r)">
+                  <UButton :to="recordLink(r)" color="neutral" variant="ghost" size="xs" trailing-icon="i-lucide-chevron-right">查看详情</UButton>
+                  <UButton type="button" color="error" variant="ghost" size="xs" icon="i-lucide-trash" :loading="deletingId === r.id" @click="askRemove(r)">
                     {{ deletingId === r.id ? '删除中…' : '删除' }}
                   </UButton>
                 </div>

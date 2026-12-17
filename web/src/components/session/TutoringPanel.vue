@@ -401,7 +401,10 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
     <div class="panel-grid">
       <div class="panel-main">
         <div class="card">
-          <h2 class="card__title">辅导对话</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-messages-square" /></span>
+            辅导对话
+          </h2>
           <p v-if="history.length === 0" class="state-block__message">
             还没有辅导记录。可以先要一个一级提示（只给观察方向），也可以直接写下你现在的解释。
           </p>
@@ -450,7 +453,10 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
         </div>
 
         <div class="card">
-          <h2 class="card__title">提交我的解释</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-square-pen" /></span>
+            提交我的解释
+          </h2>
           <div class="field">
             <label class="field__label" for="revision-input">我现在的理解</label>
             <UTextarea
@@ -461,7 +467,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
             class="w-full" />
           </div>
           <div class="form-actions">
-            <UButton type="button" color="primary" :loading="revisionPending" @click="submitRevision">
+            <UButton type="button" color="primary" icon="i-lucide-send" :loading="revisionPending" @click="submitRevision">
               {{ revisionPending ? '正在提交…' : '我再想一想 / 提交我的解释' }}
             </UButton>
           </div>
@@ -472,7 +478,10 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
         <div class="card agent-card">
           <div class="agent-console__head">
             <div>
-              <h2 class="card__title">智能体</h2>
+              <h2 class="card__title title-with-icon">
+                <span class="title-icon"><UIcon name="i-lucide-bot" /></span>
+                智能体
+              </h2>
               <p class="agent-console__meta">
                 <span class="agent-engine">{{ engineLabel }}</span>
                 <span v-if="agentSeconds">· {{ agentSeconds }}</span>
@@ -540,6 +549,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
               type="button"
               color="primary"
               block
+              icon="i-lucide-bot"
               :disabled="agentPending || !agent.canAct"
               :loading="agentPending"
               @click="runAgentStep"
@@ -614,7 +624,10 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
         </div>
 
         <div class="card">
-          <h2 class="card__title">历史决策记录</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-clock" /></span>
+            历史决策记录
+          </h2>
           <p class="side-note">每次决策的链路、耗时与 token 都会保存；点击「回放」查看当时的决策快照。</p>
           <p v-if="runs.length === 0" class="side-note">还没有运行记录。</p>
           <ol v-else class="list list--tight">
@@ -630,7 +643,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
                 {{ run.durationMs > 0 ? `${(run.durationMs / 1000).toFixed(1)}s` : '规则策略' }}
                 <template v-if="run.fallbackReason"> · 回退：{{ run.fallbackReason }}</template>
               </p>
-              <UButton type="button" color="neutral" variant="ghost" size="xs" @click="replayRun(run)">
+              <UButton type="button" color="neutral" variant="ghost" size="xs" icon="i-lucide-rotate-ccw" @click="replayRun(run)">
                 {{ replay?.id === run.id ? '收起回放' : '回放' }}
               </UButton>
               <div v-if="replay?.id === run.id" class="agent-replay mt-3">
@@ -648,7 +661,10 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
         </div>
 
         <div class="card">
-          <h2 class="card__title">向智能体提问</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-message-circle" /></span>
+            向智能体提问
+          </h2>
           <p class="side-note">只回答本次实验范围内的问题；需要引用数值时，只会用你提交的材料和程序算出的结果。</p>
           <div v-if="asks.length > 0" class="chat">
             <div v-for="(turn, i) in asks" :key="'ask' + i" class="chat__item">
@@ -674,23 +690,26 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
           </div>
           <p v-if="askError" class="form-error" role="alert">{{ askError }}</p>
           <div class="form-actions">
-            <UButton type="button" color="neutral" variant="outline" :loading="askPending" @click="askAgent">
+            <UButton type="button" color="neutral" variant="outline" icon="i-lucide-send" :loading="askPending" @click="askAgent">
               {{ askPending ? '正在回答…' : '问智能体' }}
             </UButton>
           </div>
         </div>
 
         <div class="card">
-          <h2 class="card__title">获取提示</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-lightbulb" /></span>
+            获取提示
+          </h2>
           <p class="side-note">一级只指观察方向，二级讲概念，三级才给局部示例。每条提示都会写清它针对哪个知识点，你已经掌握的部分不会再问。</p>
           <div class="stack">
-            <UButton type="button" color="neutral" variant="outline" block :disabled="busy" :loading="hintPending === 1" @click="requestHint(1)">
+            <UButton type="button" color="neutral" variant="outline" block icon="i-lucide-lightbulb" :disabled="busy" :loading="hintPending === 1" @click="requestHint(1)">
               {{ hintPending === 1 ? '正在获取…' : '给我一级提示' }}
             </UButton>
-            <UButton type="button" color="neutral" variant="outline" block :disabled="busy" :loading="hintPending === 2" @click="requestHint(2)">
+            <UButton type="button" color="neutral" variant="outline" block icon="i-lucide-layers" :disabled="busy" :loading="hintPending === 2" @click="requestHint(2)">
               {{ hintPending === 2 ? '正在获取…' : '给我二级提示' }}
             </UButton>
-            <UButton type="button" color="neutral" variant="outline" block :disabled="busy" :loading="hintPending === 3" @click="requestHint(3)">
+            <UButton type="button" color="neutral" variant="outline" block icon="i-lucide-eye" :disabled="busy" :loading="hintPending === 3" @click="requestHint(3)">
               {{ hintPending === 3 ? '正在获取…' : '查看局部示例' }}
             </UButton>
           </div>
@@ -700,9 +719,12 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
         </div>
 
         <div class="card">
-          <h2 class="card__title">下一步</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-arrow-right" /></span>
+            下一步
+          </h2>
           <p class="side-note">想清楚之后再做迁移测试：换一个新情境的题，先自己写。</p>
-          <UButton type="button" color="primary" block :disabled="busy" :loading="transferPending" @click="enterTransfer">
+          <UButton type="button" color="primary" block icon="i-lucide-repeat-2" :disabled="busy" :loading="transferPending" @click="enterTransfer">
             {{ transferPending ? '正在生成迁移题…' : '进入迁移测试' }}
           </UButton>
         </div>

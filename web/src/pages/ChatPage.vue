@@ -159,15 +159,18 @@ watch(
 <template>
   <div class="page chat-page">
     <header class="chat-head">
-      <UButton type="button" color="neutral" variant="ghost" size="sm" @click="router.push('/app')">← 重新上传</UButton>
+      <UButton type="button" color="neutral" variant="ghost" size="sm" icon="i-lucide-arrow-left" @click="router.push('/app')">重新上传</UButton>
       <div class="chat-head__title">
-        <h1 class="page-title">{{ session?.experiment.experimentTitle || '对话学习' }}</h1>
+        <h1 class="page-title">
+          <span class="page-title__icon"><UIcon name="i-lucide-message-square-text" /></span>
+          {{ session?.experiment.experimentTitle || '对话学习' }}
+        </h1>
         <p v-if="session" class="chat-head__meta">
           <span class="tag tag--category">{{ session.diagnosis?.taskTypeLabel || '通用项目' }}</span>
           <span class="chat-head__mode">{{ session.modeLabel }}</span>
         </p>
       </div>
-      <UButton to="/records" color="neutral" variant="ghost" size="sm">学习记录</UButton>
+      <UButton to="/records" color="neutral" variant="ghost" size="sm" icon="i-lucide-clipboard-list">学习记录</UButton>
     </header>
 
     <AlertBox v-if="loadError" kind="warning" title="加载对话失败">{{ loadError }}</AlertBox>
@@ -179,7 +182,10 @@ watch(
     <div v-else-if="session" class="chat-layout">
       <aside class="chat-left">
         <section class="card project-card">
-          <h2 class="card__title">项目与报告</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-folder-open" /></span>
+            项目与报告
+          </h2>
           <dl class="project-facts">
             <template v-if="session.experiment.experimentGoal">
               <dt>目标</dt>
@@ -202,7 +208,12 @@ watch(
 
         <section v-if="reportMarkdown" class="card report-card">
           <details open>
-            <summary><h2 class="card__title report-card__title">当前报告</h2></summary>
+            <summary>
+              <h2 class="card__title report-card__title title-with-icon">
+                <span class="title-icon"><UIcon name="i-lucide-scroll-text" /></span>
+                当前报告
+              </h2>
+            </summary>
             <pre class="report-text">{{ reportMarkdown }}</pre>
           </details>
         </section>
@@ -288,6 +299,7 @@ watch(
                     type="button"
                     color="primary"
                     size="sm"
+                    icon="i-lucide-send"
                     :disabled="sending || !!transfer?.answered || (transferAnswers[msg.id] ?? '').trim() === ''"
                     @click="submitTransferAnswer(msg.id)"
                   >
@@ -332,8 +344,8 @@ watch(
                   <li v-for="(s, i) in asSummary(msg).summary?.studentNextSteps ?? []" :key="i">{{ s }}</li>
                 </ul>
                 <div class="summary-actions">
-                  <UButton :href="exportUrl(session.id, 'md')" download color="neutral" variant="outline" size="sm">导出 Markdown</UButton>
-                  <UButton :href="exportUrl(session.id, 'txt')" download color="neutral" variant="ghost" size="sm">导出 TXT</UButton>
+                  <UButton :href="exportUrl(session.id, 'md')" download color="neutral" variant="outline" size="sm" icon="i-lucide-download">导出 Markdown</UButton>
+                  <UButton :href="exportUrl(session.id, 'txt')" download color="neutral" variant="ghost" size="sm" icon="i-lucide-download">导出 TXT</UButton>
                 </div>
               </article>
             </template>
@@ -351,6 +363,7 @@ watch(
             color="neutral"
             variant="outline"
             size="sm"
+            icon="i-lucide-lightbulb"
             :disabled="sending"
             @click="runAction('hint')"
           >
@@ -362,6 +375,7 @@ watch(
             color="neutral"
             variant="outline"
             size="sm"
+            icon="i-lucide-repeat-2"
             :disabled="sending"
             @click="runAction('transfer')"
           >
@@ -372,6 +386,7 @@ watch(
             type="button"
             color="primary"
             size="sm"
+            icon="i-lucide-check-check"
             :disabled="sending"
             @click="runAction('complete')"
           >
@@ -387,6 +402,7 @@ watch(
               :class="{ 'is-active': composerMode === 'ask' }"
               @click="composerMode = 'ask'"
             >
+              <UIcon name="i-lucide-message-circle" />
               提问
             </button>
             <button
@@ -395,6 +411,7 @@ watch(
               :class="{ 'is-active': composerMode === 'revision' }"
               @click="composerMode = 'revision'"
             >
+              <UIcon name="i-lucide-square-pen" />
               提交修正解释
             </button>
           </div>
@@ -414,7 +431,7 @@ watch(
           />
           <div class="composer-foot">
             <span class="composer-hint">Ctrl / ⌘ + Enter 发送</span>
-            <UButton type="button" color="primary" :disabled="sending || input.trim() === ''" :loading="sending" @click="send">
+            <UButton type="button" color="primary" icon="i-lucide-send" :disabled="sending || input.trim() === ''" :loading="sending" @click="send">
               {{ sending ? '处理中…' : composerMode === 'revision' && hasExplanation ? '提交修正解释' : '发送' }}
             </UButton>
           </div>
@@ -486,7 +503,9 @@ watch(
   list-style: none;
 }
 .report-card__title {
-  display: inline;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 .report-text {
   max-height: 48vh;
@@ -648,6 +667,9 @@ watch(
   gap: 4px;
 }
 .composer-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 5px 10px;
   border: 1px solid var(--c-line);
   border-radius: var(--r-xs);

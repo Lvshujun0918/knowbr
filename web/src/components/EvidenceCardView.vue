@@ -8,7 +8,7 @@ defineProps<{ evidence: EvidenceCard }>()
   <div class="evidence-card">
     <header class="evidence-card__head">
       <div>
-        <p class="evidence-card__eyebrow">证据卡</p>
+        <p class="evidence-card__eyebrow"><UIcon name="i-lucide-id-card" /> 证据卡</p>
         <h3 class="evidence-card__title">{{ evidence.title || '未命名报告' }}</h3>
       </div>
       <span class="tag tag--category">{{ evidence.profileLabel || '通用项目' }}</span>
@@ -67,7 +67,7 @@ defineProps<{ evidence: EvidenceCard }>()
     </section>
 
     <details v-if="evidence.metrics" class="evidence-card__details">
-      <summary>程序重算的混淆矩阵指标</summary>
+      <summary><UIcon name="i-lucide-chart-column" /> 程序重算的混淆矩阵指标</summary>
       <p class="evidence-card__metrics">
         总样本 {{ evidence.metrics.total }}，准确率 {{ (evidence.metrics.accuracy * 100).toFixed(1) }}%，宏平均 F1
         {{ evidence.metrics.macroF1.toFixed(3) }}
@@ -97,6 +97,9 @@ defineProps<{ evidence: EvidenceCard }>()
   gap: 10px;
 }
 .evidence-card__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin: 0 0 2px;
   font-family: var(--font-mono);
   font-size: var(--fs-micro);

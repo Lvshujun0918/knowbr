@@ -46,11 +46,11 @@ async function copyFeedback(): Promise<void> {
 
       <div class="card report-actions">
         <div class="report-actions__buttons">
-          <UButton type="button" color="neutral" variant="outline" @click="copyFeedback">复制反馈</UButton>
-          <UButton :href="exportUrl(session.id, 'md')" download color="neutral" variant="outline">导出 Markdown</UButton>
-          <UButton :href="exportUrl(session.id, 'txt')" download color="neutral" variant="outline">导出 TXT</UButton>
-          <UButton to="/" color="neutral" variant="ghost">返回首页</UButton>
-          <UButton to="/teacher" color="neutral" variant="ghost">查看教师视图</UButton>
+          <UButton type="button" color="neutral" variant="outline" icon="i-lucide-copy" @click="copyFeedback">复制反馈</UButton>
+          <UButton :href="exportUrl(session.id, 'md')" download color="neutral" variant="outline" icon="i-lucide-download">导出 Markdown</UButton>
+          <UButton :href="exportUrl(session.id, 'txt')" download color="neutral" variant="outline" icon="i-lucide-download">导出 TXT</UButton>
+          <UButton to="/" color="neutral" variant="ghost" icon="i-lucide-book-open">返回首页</UButton>
+          <UButton to="/teacher" color="neutral" variant="ghost" icon="i-lucide-graduation-cap">查看教师视图</UButton>
         </div>
         <p v-if="copyState === 'ok'" class="form-ok" role="status">已复制到剪贴板。</p>
         <p v-else-if="copyState === 'fail'" class="form-error" role="alert">复制失败，请使用导出功能。</p>
@@ -59,7 +59,10 @@ async function copyFeedback(): Promise<void> {
       <div class="panel-grid">
         <div class="panel-main">
           <div class="card">
-            <h2 class="card__title">本次学习目标</h2>
+            <h2 class="card__title title-with-icon">
+              <span class="title-icon"><UIcon name="i-lucide-target" /></span>
+              本次学习目标
+            </h2>
             <p>{{ summary.learningGoal }}</p>
             <div class="tag-row">
               <span class="tag tag--category">{{ summary.taskTypeLabel }}</span>
@@ -67,7 +70,10 @@ async function copyFeedback(): Promise<void> {
           </div>
 
           <div class="card">
-            <h2 class="card__title">逐条主张诊断与知识点状态</h2>
+            <h2 class="card__title title-with-icon">
+              <span class="title-icon"><UIcon name="i-lucide-list-tree" /></span>
+              逐条主张诊断与知识点状态
+            </h2>
             <ol v-if="summary.claims && summary.claims.length > 0" class="claim-list">
               <li v-for="c in summary.claims" :key="c.id" class="claim-list__item">
                 <div class="claim-list__head">
@@ -101,7 +107,10 @@ async function copyFeedback(): Promise<void> {
           </div>
 
           <div class="card">
-            <h2 class="card__title">关键证据与初始解释</h2>
+            <h2 class="card__title title-with-icon">
+              <span class="title-icon"><UIcon name="i-lucide-file-search" /></span>
+              关键证据与初始解释
+            </h2>
             <h3 class="card__subtitle">初始解释</h3>
             <p class="report-quote">{{ summary.initialExplanation }}</p>
             <h3 class="card__subtitle">关键证据</h3>
@@ -111,7 +120,10 @@ async function copyFeedback(): Promise<void> {
           </div>
 
           <div class="card">
-            <h2 class="card__title">主要误区与诊断</h2>
+            <h2 class="card__title title-with-icon">
+              <span class="title-icon"><UIcon name="i-lucide-stethoscope" /></span>
+              主要误区与诊断
+            </h2>
             <p class="diag-main-issue">{{ summary.mainIssue }}</p>
             <div class="tag-row">
               <span v-for="c in summary.categories" :key="c.code" class="tag tag--category">{{ c.label }}</span>
@@ -128,7 +140,10 @@ async function copyFeedback(): Promise<void> {
           </div>
 
           <div class="card">
-            <h2 class="card__title">提示轨迹与修正情况</h2>
+            <h2 class="card__title title-with-icon">
+              <span class="title-icon"><UIcon name="i-lucide-lightbulb" /></span>
+              提示轨迹与修正情况
+            </h2>
             <p v-if="!summary.hintTrail || summary.hintTrail.length === 0" class="state-block__message">本次没有使用分层提示。</p>
             <ol v-else class="hint-trail">
               <li v-for="(h, i) in summary.hintTrail" :key="i">
@@ -141,7 +156,10 @@ async function copyFeedback(): Promise<void> {
           </div>
 
           <div v-if="summary.transfer" class="card">
-            <h2 class="card__title">迁移测试表现</h2>
+            <h2 class="card__title title-with-icon">
+              <span class="title-icon"><UIcon name="i-lucide-repeat-2" /></span>
+              迁移测试表现
+            </h2>
             <div class="tag-row">
               <span class="tag tag--category">{{ summary.transfer.taskTypeLabel }}</span>
               <span v-if="summary.transfer.sourceLabel" class="tag tag--source">{{ summary.transfer.sourceLabel }}</span>
@@ -192,7 +210,10 @@ async function copyFeedback(): Promise<void> {
 
         <aside class="panel-side">
           <div class="card">
-            <h2 class="card__title">建议学生继续学习</h2>
+            <h2 class="card__title title-with-icon">
+              <span class="title-icon"><UIcon name="i-lucide-arrow-right" /></span>
+              建议学生继续学习
+            </h2>
             <template v-if="summary.stillOpen && summary.stillOpen.length > 0">
               <h3 class="card__subtitle">仍未解决</h3>
               <ul class="list list--tight">
@@ -210,19 +231,28 @@ async function copyFeedback(): Promise<void> {
             </ul>
           </div>
           <div class="card">
-            <h2 class="card__title">建议教师关注</h2>
+            <h2 class="card__title title-with-icon">
+              <span class="title-icon"><UIcon name="i-lucide-graduation-cap" /></span>
+              建议教师关注
+            </h2>
             <ul class="list list--tight">
               <li v-for="(t, i) in summary.teacherNotes ?? []" :key="i">{{ t }}</li>
             </ul>
             <AlertBox v-if="summary.teacherIntervention" kind="danger" title="建议教师介入">本次学习触发了教师介入条件。</AlertBox>
           </div>
           <div class="card">
-            <h2 class="card__title">教师摘要</h2>
+            <h2 class="card__title title-with-icon">
+              <span class="title-icon"><UIcon name="i-lucide-file-text" /></span>
+              教师摘要
+            </h2>
             <p class="side-note side-note--pre">{{ summary.teacherSummary }}</p>
           </div>
 
           <div v-if="session.teacherReview" class="card">
-            <h2 class="card__title">教师复核</h2>
+            <h2 class="card__title title-with-icon">
+              <span class="title-icon"><UIcon name="i-lucide-badge-check" /></span>
+              教师复核
+            </h2>
             <div class="tag-row">
               <span class="tag tag--category">{{ session.teacherReview.verdictLabel }}</span>
               <span class="tag tag--neutral">{{ formatDateTime(session.teacherReview.updatedAt) }}</span>
@@ -232,7 +262,10 @@ async function copyFeedback(): Promise<void> {
             <p class="side-note">复核只记录教师对诊断的判断，机器诊断内容原样保留。</p>
           </div>
           <div class="card">
-            <h2 class="card__title">诚实说明</h2>
+            <h2 class="card__title title-with-icon">
+              <span class="title-icon"><UIcon name="i-lucide-shield-check" /></span>
+              诚实说明
+            </h2>
             <p class="side-note">运行模式：{{ summary.modeLabel }}；大模型实际参与：{{ summary.llmUsed ? '是（仅组织语言，不改动计算结果）' : '否' }}</p>
             <p class="side-note">{{ summary.disclaimer }}</p>
             <p class="side-note">生成时间：{{ formatDateTime(summary.generatedAt) }}</p>

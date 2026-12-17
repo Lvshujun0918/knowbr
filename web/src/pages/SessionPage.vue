@@ -81,19 +81,20 @@ function onCompleted(payload: { transfer: TransferState; summary: Summary; sessi
   <div class="page">
     <StateBlock v-if="loading" variant="loading" title="正在载入学习记录…" />
     <StateBlock v-else-if="loadError" variant="error" title="无法载入学习记录" :message="loadError">
-      <UButton to="/records" color="neutral" variant="outline">返回学习记录</UButton>
+      <UButton to="/records" color="neutral" variant="outline" icon="i-lucide-arrow-left">返回学习记录</UButton>
     </StateBlock>
 
     <template v-else-if="session">
       <header class="page-head page-head--row">
         <div>
           <h1 class="page-title">
+            <span class="page-title__icon"><UIcon name="i-lucide-book-open-check" /></span>
             {{ session.experiment.experimentTitle || '未命名实验' }}
             <span v-if="session.isDemo" class="tag tag--demo">模拟案例</span>
           </h1>
           <p class="page-lead">{{ session.modeLabel }} · 创建于 {{ session.createdAt.slice(0, 10) }}</p>
         </div>
-        <UButton to="/records" color="neutral" variant="ghost">返回记录列表</UButton>
+        <UButton to="/records" color="neutral" variant="ghost" icon="i-lucide-arrow-left">返回记录列表</UButton>
       </header>
 
       <div v-if="session.dataNotice" class="alert alert--warning" role="note">
@@ -113,7 +114,7 @@ function onCompleted(payload: { transfer: TransferState; summary: Summary; sessi
 
       <DiagnosisPanel v-if="activePanel === 1" :session="session" />
       <div v-if="activePanel === 1" class="form-actions">
-        <UButton type="button" color="primary" @click="activePanel = 2">进入分层辅导</UButton>
+        <UButton type="button" color="primary" trailing-icon="i-lucide-arrow-right" @click="activePanel = 2">进入分层辅导</UButton>
       </div>
       <TutoringPanel
         v-else-if="activePanel === 2"

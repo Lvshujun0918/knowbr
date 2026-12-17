@@ -288,7 +288,10 @@ const matrixStateText = computed(() => {
 <template>
   <div class="page page--narrow">
     <header class="page-head">
-      <h1 class="page-title">提交实验材料</h1>
+      <h1 class="page-title">
+        <span class="page-title__icon"><UIcon name="i-lucide-file-pen-line" /></span>
+        提交实验材料
+      </h1>
       <p class="page-lead">
         填写你的实验信息与自己的判断。带 <span class="required-mark">必填</span> 的字段必须填写；
         其余字段越完整，诊断越有依据。
@@ -301,8 +304,8 @@ const matrixStateText = computed(() => {
     </AlertBox>
 
     <div class="submit-actions-bar">
-      <UButton type="button" color="neutral" variant="outline" @click="openCasePanel">加载演示案例</UButton>
-      <UButton type="button" color="neutral" variant="ghost" @click="clearAll">清空</UButton>
+      <UButton type="button" color="neutral" variant="outline" icon="i-lucide-flask-conical" @click="openCasePanel">加载演示案例</UButton>
+      <UButton type="button" color="neutral" variant="ghost" icon="i-lucide-eraser" @click="clearAll">清空</UButton>
     </div>
 
     <div v-if="showCasePanel" class="card case-panel">
@@ -319,7 +322,7 @@ const matrixStateText = computed(() => {
           </ul>
           <div class="case-card__foot">
             <span class="tag tag--demo">模拟案例</span>
-            <UButton type="button" color="primary" size="sm" @click="applyDemo(dc)">填入此案例</UButton>
+            <UButton type="button" color="primary" size="sm" icon="i-lucide-check" @click="applyDemo(dc)">填入此案例</UButton>
           </div>
         </article>
       </div>
@@ -327,7 +330,10 @@ const matrixStateText = computed(() => {
 
     <form class="form" novalidate @submit.prevent="submit">
       <div class="card">
-        <h2 class="card__title">基本信息</h2>
+        <h2 class="card__title title-with-icon">
+          <span class="title-icon"><UIcon name="i-lucide-info" /></span>
+          基本信息
+        </h2>
         <div class="field">
           <label class="field__label" for="f-title">实验名称 <span class="required-mark">必填</span></label>
           <UInput id="f-title" v-model="form.experimentTitle" type="text" :placeholder="DEFAULT_TITLE" class="w-full" />
@@ -347,7 +353,10 @@ const matrixStateText = computed(() => {
       </div>
 
       <div class="card">
-        <h2 class="card__title">运行材料</h2>
+        <h2 class="card__title title-with-icon">
+          <span class="title-icon"><UIcon name="i-lucide-terminal" /></span>
+          运行材料
+        </h2>
         <div class="field">
           <label class="field__label" for="f-code">实验代码或关键代码片段</label>
           <UTextarea id="f-code" v-model="form.codeSnippet" :rows="5" :ui="{ base: 'font-mono text-[13px] leading-relaxed' }" placeholder="粘贴关键代码即可；系统不会运行你的代码。" class="w-full" />
@@ -359,7 +368,10 @@ const matrixStateText = computed(() => {
       </div>
 
       <div class="card">
-        <h2 class="card__title">混淆矩阵（选填）</h2>
+        <h2 class="card__title title-with-icon">
+          <span class="title-icon"><UIcon name="i-lucide-table" /></span>
+          混淆矩阵（选填）
+        </h2>
         <p class="card__desc">可按表格填写，或直接粘贴文本。<strong>两者同时填写时，以表格内容为准。</strong></p>
         <MatrixEditor v-model:labels="matrixLabels" v-model:cells="matrixCells" />
         <div class="field">
@@ -380,7 +392,10 @@ const matrixStateText = computed(() => {
       </div>
 
       <div class="card">
-        <h2 class="card__title">你的判断</h2>
+        <h2 class="card__title title-with-icon">
+          <span class="title-icon"><UIcon name="i-lucide-square-pen" /></span>
+          你的判断
+        </h2>
         <div class="field">
           <label class="field__label" for="f-metrics">评价指标</label>
           <UTextarea id="f-metrics" v-model="form.metricsText" :rows="2" placeholder="例如：准确率 accuracy = 0.90，其他指标没有计算。" class="w-full" />
@@ -405,7 +420,7 @@ const matrixStateText = computed(() => {
       <div v-if="submitError" class="alert alert--danger" role="alert">{{ submitError }}</div>
 
       <div class="form-actions">
-        <UButton type="submit" color="primary" size="lg" :loading="submitting">
+        <UButton type="submit" color="primary" size="lg" icon="i-lucide-stethoscope" :loading="submitting">
           {{ submitting ? '正在诊断…' : '开始诊断' }}
         </UButton>
         <p class="form-actions__note">提交后系统会先检查材料完整性，再基于你提交的证据生成诊断。</p>

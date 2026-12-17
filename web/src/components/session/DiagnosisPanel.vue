@@ -36,7 +36,10 @@ function masteryKind(status: string): 'success' | 'warning' | 'danger' | 'neutra
     <div class="panel-grid">
       <div class="panel-main">
         <div class="card">
-          <h2 class="card__title">主要问题</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-stethoscope" /></span>
+            主要问题
+          </h2>
           <p class="diag-main-issue">{{ diagnosis.mainIssue }}</p>
           <div class="tag-row">
             <span v-for="c in diagnosis.categories" :key="c.code" class="tag tag--category">{{ c.label }}</span>
@@ -69,7 +72,10 @@ function masteryKind(status: string): 'success' | 'warning' | 'danger' | 'neutra
         </div>
 
         <div v-if="diagnosis.claims && diagnosis.claims.length > 0" class="card">
-          <h2 class="card__title">逐条主张诊断</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-list-tree" /></span>
+            逐条主张诊断
+          </h2>
           <p class="card__desc">
             系统把你的解释拆成一条条主张分别判断，每条都写清依据、理由、证据边界和下一步追问。你没提到的知识点不算没掌握。
           </p>
@@ -103,7 +109,10 @@ function masteryKind(status: string): 'success' | 'warning' | 'danger' | 'neutra
         </AlertBox>
 
         <div class="card">
-          <h2 class="card__title">诊断依据（引用你提交的证据）</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-file-search" /></span>
+            诊断依据（引用你提交的证据）
+          </h2>
           <ul class="evidence-list">
             <li v-for="(ev, i) in diagnosis.evidence" :key="i" class="evidence-list__item">
               <span class="tag tag--source">{{ sourceAt(i) }}</span>
@@ -115,14 +124,20 @@ function masteryKind(status: string): 'success' | 'warning' | 'danger' | 'neutra
         </div>
 
         <div v-if="session.metrics" class="card">
-          <h2 class="card__title">由程序计算的指标</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-chart-column" /></span>
+            由程序计算的指标
+          </h2>
           <MetricsTable :metrics="session.metrics" :show-matrix="true" />
         </div>
       </div>
 
       <aside class="panel-side">
         <div class="card">
-          <h2 class="card__title">材料必要性</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-list-checks" /></span>
+            材料必要性
+          </h2>
           <ul v-if="diagnosis.evidenceNeeds && diagnosis.evidenceNeeds.length > 0" class="check-list">
             <li
               v-for="n in diagnosis.evidenceNeeds"
@@ -144,7 +159,10 @@ function masteryKind(status: string): 'success' | 'warning' | 'danger' | 'neutra
           </ul>
         </div>
         <div v-if="diagnosis.knowledge && diagnosis.knowledge.length > 0" class="card">
-          <h2 class="card__title">知识点状态</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-layers" /></span>
+            知识点状态
+          </h2>
           <p class="side-note" v-if="openKnowledge.length === 0">本次涉及的知识点均已解决。</p>
           <ul class="knowledge-list">
             <li v-for="k in diagnosis.knowledge" :key="k.code">
@@ -157,7 +175,10 @@ function masteryKind(status: string): 'success' | 'warning' | 'danger' | 'neutra
           </ul>
         </div>
         <div class="card">
-          <h2 class="card__title">诊断说明</h2>
+          <h2 class="card__title title-with-icon">
+            <span class="title-icon"><UIcon name="i-lucide-info" /></span>
+            诊断说明
+          </h2>
           <p class="side-note">生成方式：{{ diagnosis.source === 'llm' ? '大模型组织语言（类别与数值仍由规则与程序产生）' : '内置规则引擎' }}</p>
           <p class="side-note">生成时间：{{ formatDateTime(diagnosis.generatedAt) }}</p>
           <p v-if="session.modeNotice" class="side-note">{{ session.modeNotice }}</p>

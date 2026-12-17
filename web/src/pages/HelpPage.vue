@@ -14,12 +14,18 @@ onMounted(() => {
 <template>
   <div class="page page--narrow">
     <header class="page-head">
-      <h1 class="page-title">使用说明</h1>
+      <h1 class="page-title">
+        <span class="page-title__icon"><UIcon name="i-lucide-book-open" /></span>
+        使用说明
+      </h1>
       <p class="page-lead">怎么加载预置案例、走完一轮学习，以及这套系统能看到什么、看不到什么。</p>
     </header>
 
     <div class="card">
-      <h2 class="card__title">快速上手</h2>
+      <h2 class="card__title title-with-icon">
+        <span class="title-icon"><UIcon name="i-lucide-lightbulb" /></span>
+        快速上手
+      </h2>
       <ol class="list list--ordered">
         <li>进入<RouterLink to="/submit">提交实验材料</RouterLink>页面，点击「加载演示案例」。</li>
         <li>选择一个案例（推荐「类别极不平衡的三分类任务」核心演示），点击「填入此案例」，所有字段会自动填好。</li>
@@ -29,7 +35,10 @@ onMounted(() => {
     </div>
 
     <div class="card">
-      <h2 class="card__title">走完一轮：诊断、辅导、迁移、反馈</h2>
+      <h2 class="card__title title-with-icon">
+        <span class="title-icon"><UIcon name="i-lucide-workflow" /></span>
+        走完一轮：诊断、辅导、迁移、反馈
+      </h2>
       <ol class="list list--ordered">
         <li><strong>提交材料</strong>：填写实验信息，「学生自己的实验解释」为必填；混淆矩阵可按表格填写或粘贴文本，系统会实时校验并计算指标。</li>
         <li><strong>学习诊断</strong>：点击「开始诊断」，查看主要问题、引用的证据、诊断理由与掌握情况。</li>
@@ -40,7 +49,10 @@ onMounted(() => {
     </div>
 
     <div class="card">
-      <h2 class="card__title">当前运行模式</h2>
+      <h2 class="card__title title-with-icon">
+        <span class="title-icon"><UIcon name="i-lucide-activity" /></span>
+        当前运行模式
+      </h2>
       <p v-if="meta" class="help-mode">
         <ModeBadge :mode="meta.mode" />
       </p>
