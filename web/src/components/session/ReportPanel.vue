@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
 import { api, exportUrl } from '../../api/client'
 import type { Session, Summary } from '../../types'
 import { copyText, errorMessage, formatDateTime, hintLevelLabel, claimStatusKind } from '../../lib/utils'
@@ -47,11 +46,11 @@ async function copyFeedback(): Promise<void> {
 
       <div class="card report-actions">
         <div class="report-actions__buttons">
-          <button type="button" class="btn btn--secondary" @click="copyFeedback">复制反馈</button>
-          <a class="btn btn--secondary" :href="exportUrl(session.id, 'md')" download>导出 Markdown</a>
-          <a class="btn btn--secondary" :href="exportUrl(session.id, 'txt')" download>导出 TXT</a>
-          <RouterLink to="/" class="btn btn--ghost">返回首页</RouterLink>
-          <RouterLink to="/teacher" class="btn btn--ghost">查看教师视图</RouterLink>
+          <UButton type="button" color="neutral" variant="outline" @click="copyFeedback">复制反馈</UButton>
+          <UButton :href="exportUrl(session.id, 'md')" download color="neutral" variant="outline">导出 Markdown</UButton>
+          <UButton :href="exportUrl(session.id, 'txt')" download color="neutral" variant="outline">导出 TXT</UButton>
+          <UButton to="/" color="neutral" variant="ghost">返回首页</UButton>
+          <UButton to="/teacher" color="neutral" variant="ghost">查看教师视图</UButton>
         </div>
         <p v-if="copyState === 'ok'" class="form-ok" role="status">已复制到剪贴板。</p>
         <p v-else-if="copyState === 'fail'" class="form-error" role="alert">复制失败，请使用导出功能。</p>

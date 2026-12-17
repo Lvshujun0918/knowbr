@@ -74,7 +74,7 @@ defineExpose({ clear })
           <option v-for="n in SIZE_OPTIONS" :key="n" :value="n">{{ n }} × {{ n }}</option>
         </select>
       </label>
-      <button type="button" class="btn btn--ghost btn--sm" :disabled="disabled" @click="clear">清空表格</button>
+      <UButton type="button" color="neutral" variant="ghost" size="xs" :disabled="disabled" @click="clear">清空表格</UButton>
       <span class="matrix-editor__hint">行 = 真实类别，列 = 预测类别；空白单元格按 0 处理</span>
     </div>
     <div class="table-scroll">

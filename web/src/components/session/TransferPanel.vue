@@ -80,9 +80,9 @@ const busy = computed(() => pending.value !== '')
       <p class="state-block__message">
         迁移测试换一个新情境出题，考的还是这次的学习目标。先自己写，提交后才能看到评分依据和参考答案。
       </p>
-      <button type="button" class="btn btn--primary" :disabled="busy" @click="startQuestion">
+      <UButton type="button" color="primary" :loading="pending === 'question'" @click="startQuestion">
         {{ pending === 'question' ? '正在生成迁移题…' : '生成迁移题' }}
-      </button>
+      </UButton>
     </div>
 
     <template v-else>
@@ -131,18 +131,17 @@ const busy = computed(() => pending.value !== '')
       <div v-if="!transfer.answered" class="card">
         <div class="field">
           <label class="field__label" for="transfer-answer">我的答案</label>
-          <textarea
+          <UTextarea
             id="transfer-answer"
             v-model="answerText"
-            class="textarea"
-            rows="5"
+            :rows="5"
             placeholder="独立写下你的判断与理由，提交后才能查看评分与参考答案。"
-          ></textarea>
+          class="w-full" />
         </div>
         <div class="form-actions">
-          <button type="button" class="btn btn--primary" :disabled="busy" @click="submitAnswer">
+          <UButton type="button" color="primary" :loading="pending === 'answer'" @click="submitAnswer">
             {{ pending === 'answer' ? '正在提交…' : '提交答案' }}
-          </button>
+          </UButton>
         </div>
       </div>
 
@@ -201,12 +200,12 @@ const busy = computed(() => pending.value !== '')
           </template>
           <p v-else class="state-block__message">参考答案只在你提交自己的答案之后显示。</p>
           <div class="form-actions">
-            <button v-if="!transfer.referenceAnswer" type="button" class="btn btn--secondary" :disabled="busy" @click="showReference">
+            <UButton v-if="!transfer.referenceAnswer" type="button" color="neutral" variant="outline" :disabled="busy" @click="showReference">
               {{ pending === 'reference' ? '正在获取…' : '查看参考答案' }}
-            </button>
-            <button type="button" class="btn btn--primary" :disabled="busy" @click="complete">
+            </UButton>
+            <UButton type="button" color="primary" :loading="pending === 'complete'" @click="complete">
               {{ pending === 'complete' ? '正在生成学习反馈…' : '完成本次学习' }}
-            </button>
+            </UButton>
           </div>
         </div>
       </template>

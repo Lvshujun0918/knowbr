@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { appState, ensureMeta } from '../state'
 import type { Hint, HintState, Revision, Session, StepDef, Summary, TransferState } from '../types'
@@ -81,7 +81,7 @@ function onCompleted(payload: { transfer: TransferState; summary: Summary; sessi
   <div class="page">
     <StateBlock v-if="loading" variant="loading" title="正在载入学习记录…" />
     <StateBlock v-else-if="loadError" variant="error" title="无法载入学习记录" :message="loadError">
-      <RouterLink to="/records" class="btn btn--secondary">返回学习记录</RouterLink>
+      <UButton to="/records" color="neutral" variant="outline">返回学习记录</UButton>
     </StateBlock>
 
     <template v-else-if="session">
@@ -93,7 +93,7 @@ function onCompleted(payload: { transfer: TransferState; summary: Summary; sessi
           </h1>
           <p class="page-lead">{{ session.modeLabel }} · 创建于 {{ session.createdAt.slice(0, 10) }}</p>
         </div>
-        <RouterLink to="/records" class="btn btn--ghost">返回记录列表</RouterLink>
+        <UButton to="/records" color="neutral" variant="ghost">返回记录列表</UButton>
       </header>
 
       <div v-if="session.dataNotice" class="alert alert--warning" role="note">
@@ -113,7 +113,7 @@ function onCompleted(payload: { transfer: TransferState; summary: Summary; sessi
 
       <DiagnosisPanel v-if="activePanel === 1" :session="session" />
       <div v-if="activePanel === 1" class="form-actions">
-        <button type="button" class="btn btn--primary" @click="activePanel = 2">进入分层辅导</button>
+        <UButton type="button" color="primary" @click="activePanel = 2">进入分层辅导</UButton>
       </div>
       <TutoringPanel
         v-else-if="activePanel === 2"

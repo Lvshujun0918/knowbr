@@ -301,8 +301,8 @@ const matrixStateText = computed(() => {
     </AlertBox>
 
     <div class="submit-actions-bar">
-      <button type="button" class="btn btn--secondary" @click="openCasePanel">加载演示案例</button>
-      <button type="button" class="btn btn--ghost" @click="clearAll">清空</button>
+      <UButton type="button" color="neutral" variant="outline" @click="openCasePanel">加载演示案例</UButton>
+      <UButton type="button" color="neutral" variant="ghost" @click="clearAll">清空</UButton>
     </div>
 
     <div v-if="showCasePanel" class="card case-panel">
@@ -319,7 +319,7 @@ const matrixStateText = computed(() => {
           </ul>
           <div class="case-card__foot">
             <span class="tag tag--demo">模拟案例</span>
-            <button type="button" class="btn btn--primary btn--sm" @click="applyDemo(dc)">填入此案例</button>
+            <UButton type="button" color="primary" size="sm" @click="applyDemo(dc)">填入此案例</UButton>
           </div>
         </article>
       </div>
@@ -330,19 +330,19 @@ const matrixStateText = computed(() => {
         <h2 class="card__title">基本信息</h2>
         <div class="field">
           <label class="field__label" for="f-title">实验名称 <span class="required-mark">必填</span></label>
-          <input id="f-title" v-model="form.experimentTitle" class="input" type="text" :placeholder="DEFAULT_TITLE" />
+          <UInput id="f-title" v-model="form.experimentTitle" type="text" :placeholder="DEFAULT_TITLE" class="w-full" />
         </div>
         <div class="field">
           <label class="field__label" for="f-goal">实验目标</label>
-          <textarea id="f-goal" v-model="form.experimentGoal" class="textarea" rows="2" placeholder="例如：完成一个三分类任务，并判断该模型是否可以直接交付使用。"></textarea>
+          <UTextarea id="f-goal" v-model="form.experimentGoal" :rows="2" placeholder="例如：完成一个三分类任务，并判断该模型是否可以直接交付使用。" class="w-full" />
         </div>
         <div class="field">
           <label class="field__label" for="f-dataset">数据集或类别分布</label>
-          <textarea id="f-dataset" v-model="form.datasetDescription" class="textarea" rows="2" placeholder="例如：类别 A 900 个、类别 B 90 个、类别 C 10 个，总计 1000 个样本。"></textarea>
+          <UTextarea id="f-dataset" v-model="form.datasetDescription" :rows="2" placeholder="例如：类别 A 900 个、类别 B 90 个、类别 C 10 个，总计 1000 个样本。" class="w-full" />
         </div>
         <div class="field">
           <label class="field__label" for="f-model">模型或算法名称</label>
-          <input id="f-model" v-model="form.modelName" class="input" type="text" placeholder="例如：默认参数的 KNN 分类器" />
+          <UInput id="f-model" v-model="form.modelName" type="text" placeholder="例如：默认参数的 KNN 分类器" class="w-full" />
         </div>
       </div>
 
@@ -350,11 +350,11 @@ const matrixStateText = computed(() => {
         <h2 class="card__title">运行材料</h2>
         <div class="field">
           <label class="field__label" for="f-code">实验代码或关键代码片段</label>
-          <textarea id="f-code" v-model="form.codeSnippet" class="textarea textarea--mono" rows="5" placeholder="粘贴关键代码即可；系统不会运行你的代码。"></textarea>
+          <UTextarea id="f-code" v-model="form.codeSnippet" :rows="5" :ui="{ base: 'font-mono text-[13px] leading-relaxed' }" placeholder="粘贴关键代码即可；系统不会运行你的代码。" class="w-full" />
         </div>
         <div class="field">
           <label class="field__label" for="f-log">运行日志 / 运行结果</label>
-          <textarea id="f-log" v-model="form.executionLog" class="textarea textarea--mono" rows="4" placeholder="例如：accuracy: 0.90 或报错信息。"></textarea>
+          <UTextarea id="f-log" v-model="form.executionLog" :rows="4" :ui="{ base: 'font-mono text-[13px] leading-relaxed' }" placeholder="例如：accuracy: 0.90 或报错信息。" class="w-full" />
         </div>
       </div>
 
@@ -364,13 +364,13 @@ const matrixStateText = computed(() => {
         <MatrixEditor v-model:labels="matrixLabels" v-model:cells="matrixCells" />
         <div class="field">
           <label class="field__label" for="f-matrixtext">或粘贴矩阵文本</label>
-          <textarea
+          <UTextarea
             id="f-matrixtext"
             v-model="form.confusionMatrixText"
-            class="textarea textarea--mono"
-            rows="4"
+            :rows="4"
+            :ui="{ base: 'font-mono text-[13px] leading-relaxed' }"
             placeholder="每行一个真实类别，数字之间用空格或逗号分隔，例如：&#10;900 0 0&#10;90 0 0&#10;10 0 0"
-          ></textarea>
+          class="w-full" />
         </div>
         <div class="matrix-status" aria-live="polite">
           <p v-if="matrixChecking" class="state-inline"><span class="spinner spinner--sm" aria-hidden="true"></span> {{ matrixStateText }}</p>
@@ -383,32 +383,31 @@ const matrixStateText = computed(() => {
         <h2 class="card__title">你的判断</h2>
         <div class="field">
           <label class="field__label" for="f-metrics">评价指标</label>
-          <textarea id="f-metrics" v-model="form.metricsText" class="textarea" rows="2" placeholder="例如：准确率 accuracy = 0.90，其他指标没有计算。"></textarea>
+          <UTextarea id="f-metrics" v-model="form.metricsText" :rows="2" placeholder="例如：准确率 accuracy = 0.90，其他指标没有计算。" class="w-full" />
         </div>
         <div class="field">
           <label class="field__label" for="f-explanation">学生自己的实验解释 <span class="required-mark">必填</span></label>
-          <textarea
+          <UTextarea
             id="f-explanation"
             v-model="form.studentInitialExplanation"
-            class="textarea"
-            rows="3"
+            :rows="3"
             placeholder="用你自己的话说明：你认为实验结果怎么样？依据是什么？"
             aria-required="true"
-          ></textarea>
+          class="w-full" />
           <p class="field__hint">诊断依据是你自己写的判断，系统不会替你下结论。</p>
         </div>
         <div class="field">
           <label class="field__label" for="f-question">当前最困惑的问题</label>
-          <textarea id="f-question" v-model="form.question" class="textarea" rows="2" placeholder="例如：为什么准确率这么高，我还是不确定这个模型能不能用？"></textarea>
+          <UTextarea id="f-question" v-model="form.question" :rows="2" placeholder="例如：为什么准确率这么高，我还是不确定这个模型能不能用？" class="w-full" />
         </div>
       </div>
 
       <div v-if="submitError" class="alert alert--danger" role="alert">{{ submitError }}</div>
 
       <div class="form-actions">
-        <button type="submit" class="btn btn--primary btn--lg" :disabled="submitting">
+        <UButton type="submit" color="primary" size="lg" :loading="submitting">
           {{ submitting ? '正在诊断…' : '开始诊断' }}
-        </button>
+        </UButton>
         <p class="form-actions__note">提交后系统会先检查材料完整性，再基于你提交的证据生成诊断。</p>
       </div>
     </form>
