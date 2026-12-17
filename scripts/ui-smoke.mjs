@@ -169,7 +169,23 @@ try {
   check("覆盖范围标签来自服务端", coverageTags >= 3, `${coverageTags} 个标签`);
   check("首页已移除旧版填表入口", !(await contains("旧版填表")));
 
+  // 1b. 演示模式：内置 PDF → 演示材料
+  check("首页展示演示模式入口", await contains("体验演示模式"));
+  check("点击「体验演示模式」", await clickText("体验演示模式"));
+  check("跳转到上传页演示模式", await waitFor(`location.pathname === "/app" && location.search.includes("demo=1")`));
+  check(
+    "演示材料自动载入并生成证据卡",
+    await waitFor(`document.body.innerText.includes("演示模式") && document.body.innerText.includes("解析出的证据卡") && document.querySelectorAll(".evidence-card").length > 0`, 15000),
+  );
+  check(
+    "演示报告正文默认折叠",
+    await waitFor(`document.body.innerText.includes("解析出的报告正文") && !!document.querySelector("details.report-details:not([open])")`),
+  );
+  check("演示模式提供内置 PDF 查看入口", await contains("查看内置 PDF"));
+  check("退出演示回到普通上传页", (await clickText("上传自己的报告")) && (await waitFor(`location.search === "" && document.body.innerText.includes("上传报告文件")`)));
+
   // 2. 首页 → 上传材料页
+  await view.navigate(`${base}/`);
   check("点击「上传报告，开始学习诊断」", await clickText("上传报告，开始学习诊断"));
   check("跳转到上传材料页", await waitFor(`location.pathname === "/app"`));
   check("上传页加载", await waitFor(`document.body.innerText.includes("上传报告材料")`));
