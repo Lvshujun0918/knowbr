@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"html"
 	"regexp"
 	"strconv"
 	"strings"
@@ -112,11 +113,70 @@ var tableResultHints = []string{"结果", "评估", "指标", "性能", "实验"
 var limitKeywords = []string{"局限", "边界", "不足", "限制", "仅适用", "不能", "无法", "存在误判", "风险", "缺点", "取决于"}
 var openKeywords = []string{"未来工作", "展望", "下一步", "待解决", "未解决", "后续", "可以进一步", "需要进一步"}
 
+var (
+	htmlTableRe = regexp.MustCompile(`(?is)<table[^>]*>(.*?)</table>`)
+	htmlRowRe   = regexp.MustCompile(`(?is)<tr[^>]*>(.*?)</tr>`)
+	htmlCellRe  = regexp.MustCompile(`(?is)<t[dh][^>]*>(.*?)</t[dh]>`)
+	htmlTagRe   = regexp.MustCompile(`(?s)<[^>]+>`)
+)
+
+// NormalizeReportMarkdown 把 MinerU 等解析器输出的 HTML 表格转成 Markdown 表格，
+// 让证据卡抽取、报告预览和后续表格解析共用同一种结构；不修改其他正文。
+func NormalizeReportMarkdown(md string) string {
+	md = strings.ReplaceAll(md, "\r\n", "\n")
+	md = strings.ReplaceAll(md, "\r", "\n")
+	return htmlTableRe.ReplaceAllStringFunc(md, func(block string) string {
+		rowMatches := htmlRowRe.FindAllStringSubmatch(block, -1)
+		if len(rowMatches) == 0 {
+			return strings.TrimSpace(htmlTagRe.ReplaceAllString(html.UnescapeString(block), " "))
+		}
+		rows := make([][]string, 0, len(rowMatches))
+		width := 0
+		for _, rm := range rowMatches {
+			cellMatches := htmlCellRe.FindAllStringSubmatch(rm[1], -1)
+			if len(cellMatches) == 0 {
+				continue
+			}
+			row := make([]string, 0, len(cellMatches))
+			for _, cm := range cellMatches {
+				cell := html.UnescapeString(cm[1])
+				cell = regexp.MustCompile(`(?i)<br\s*/?>`).ReplaceAllString(cell, " ")
+				cell = htmlTagRe.ReplaceAllString(cell, " ")
+				cell = strings.Join(strings.Fields(cell), " ")
+				cell = strings.ReplaceAll(cell, "|", "/")
+				row = append(row, cell)
+			}
+			if len(row) > width {
+				width = len(row)
+			}
+			rows = append(rows, row)
+		}
+		if len(rows) == 0 || width == 0 {
+			return strings.TrimSpace(htmlTagRe.ReplaceAllString(html.UnescapeString(block), " "))
+		}
+		for i := range rows {
+			for len(rows[i]) < width {
+				rows[i] = append(rows[i], "")
+			}
+		}
+		lines := make([]string, 0, len(rows)+1)
+		lines = append(lines, "| "+strings.Join(rows[0], " | ")+" |")
+		seps := make([]string, width)
+		for i := range seps {
+			seps[i] = "---"
+		}
+		lines = append(lines, "| "+strings.Join(seps, " | ")+" |")
+		for _, row := range rows[1:] {
+			lines = append(lines, "| "+strings.Join(row, " | ")+" |")
+		}
+		return "\n\n" + strings.Join(lines, "\n") + "\n\n"
+	})
+}
+
 // ExtractEvidence 从解析后的 Markdown 报告里抽取通用证据卡。
 // 规则完全确定性，不依赖大模型；缺少的字段留空并写入 Missing，由学生在确认卡里检查。
 func ExtractEvidence(markdown, fallbackTitle string) EvidenceCard {
-	md := strings.ReplaceAll(markdown, "\r\n", "\n")
-	md = strings.ReplaceAll(md, "\r", "\n")
+	md := NormalizeReportMarkdown(markdown)
 	md = strings.TrimSpace(md)
 
 	frontTitle := ""
