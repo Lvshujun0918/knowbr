@@ -123,10 +123,10 @@ onMounted(load)
         <p class="page-lead">保存在本机服务端数据库中的学习过程记录。</p>
       </div>
       <div class="page-head__actions">
-        <RouterLink to="/submit" class="btn btn--primary">开始新的学习诊断</RouterLink>
-        <button v-if="records.length > 0" type="button" class="btn btn--danger" :disabled="clearing" @click="askClear">
+        <UButton to="/submit" color="primary">开始新的学习诊断</UButton>
+        <UButton v-if="records.length > 0" type="button" color="error" variant="solid" :loading="clearing" @click="askClear">
           {{ clearing ? '正在清空…' : '清空全部' }}
-        </button>
+        </UButton>
       </div>
     </header>
 
@@ -136,10 +136,10 @@ onMounted(load)
 
     <StateBlock v-if="loading" variant="loading" title="正在读取学习记录…" />
     <StateBlock v-else-if="loadError" variant="error" title="读取失败" :message="loadError">
-      <button type="button" class="btn btn--secondary" @click="load">重试</button>
+      <UButton type="button" color="neutral" variant="outline" @click="load">重试</UButton>
     </StateBlock>
     <StateBlock v-else-if="records.length === 0" variant="empty" title="还没有学习记录" message="提交一次实验材料并完成诊断后，记录会显示在这里。">
-      <RouterLink to="/submit" class="btn btn--primary">开始学习诊断</RouterLink>
+      <UButton to="/submit" color="primary">开始学习诊断</UButton>
     </StateBlock>
 
     <template v-else>
@@ -177,10 +177,12 @@ onMounted(load)
               </td>
               <td class="table__nowrap">{{ transferScoreText(r.transferScore, r.transferMaxScore) }}</td>
               <td class="table__nowrap">
-                <RouterLink :to="recordLink(r)" class="btn btn--ghost btn--sm">查看详情</RouterLink>
-                <button type="button" class="btn btn--danger-ghost btn--sm" :disabled="deletingId === r.id" @click="askRemove(r)">
-                  {{ deletingId === r.id ? '删除中…' : '删除' }}
-                </button>
+                <div class="row-actions">
+                  <UButton :to="recordLink(r)" color="neutral" variant="ghost" size="xs">查看详情</UButton>
+                  <UButton type="button" color="error" variant="ghost" size="xs" :loading="deletingId === r.id" @click="askRemove(r)">
+                    {{ deletingId === r.id ? '删除中…' : '删除' }}
+                  </UButton>
+                </div>
               </td>
             </tr>
           </tbody>

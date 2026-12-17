@@ -15,7 +15,6 @@ import { copyText, errorMessage, formatDateTime, pct } from '../lib/utils'
 import { appState, ensureMeta } from '../state'
 import AlertBox from '../components/AlertBox.vue'
 import StateBlock from '../components/StateBlock.vue'
-import UiSelect from '../components/ui/UiSelect.vue'
 
 const records = ref<TeacherRecord[]>([])
 const commonIssues = ref<CommonIssue[]>([])
@@ -174,7 +173,7 @@ onMounted(() => {
 
     <StateBlock v-if="loading" variant="loading" title="正在读取教师视图…" />
     <StateBlock v-else-if="loadError" variant="error" title="读取失败" :message="loadError">
-      <button type="button" class="btn btn--secondary" @click="load()">重试</button>
+      <UButton type="button" color="neutral" variant="outline" @click="load()">重试</UButton>
     </StateBlock>
 
     <template v-else>
@@ -411,53 +410,56 @@ onMounted(() => {
             <template v-if="reviewDraft[item.record.id]">
               <div class="field">
                 <span class="field__label">结论</span>
-                <UiSelect
+                <USelect
                   :model-value="reviewDraft[item.record.id].verdict"
-                  :options="verdictOptions"
+                  :items="verdictOptions"
                   aria-label="复核结论"
-                  @update:model-value="(v: string) => setVerdict(item.record.id, v)"
+                  class="w-full"
+                  @update:model-value="(v: string) => setVerdict(item.record.id, String(v))"
                 />
               </div>
               <div class="field">
                 <label class="field__label" :for="`review-note-${item.record.id}`">备注（选填，500 字以内）</label>
-                <textarea
+                <UTextarea
                   :id="`review-note-${item.record.id}`"
                   v-model="reviewDraft[item.record.id].note"
-                  class="textarea"
-                  rows="2"
+                  :rows="2"
                   placeholder="例如：诊断指向的问题成立，但学生已经在材料里算过逐类召回率，误判来自粘贴不完整。"
-                ></textarea>
+                class="w-full" />
               </div>
             </template>
             <p v-if="reviewErrors[item.record.id]" class="form-error" role="alert">{{ reviewErrors[item.record.id] }}</p>
             <p v-if="reviewMessages[item.record.id]" class="form-ok" role="status">{{ reviewMessages[item.record.id] }}</p>
             <div class="form-actions">
-              <button
+              <UButton
                 type="button"
-                class="btn btn--primary btn--sm"
-                :disabled="reviewSaving === item.record.id"
+                color="primary"
+                size="sm"
+                :loading="reviewSaving === item.record.id"
                 @click="saveReview(item)"
               >
                 {{ reviewSaving === item.record.id ? '正在保存…' : '保存复核' }}
-              </button>
-              <button
+              </UButton>
+              <UButton
                 v-if="item.record.teacherReview"
                 type="button"
-                class="btn btn--ghost btn--sm"
+                color="neutral"
+                variant="ghost"
+                size="sm"
                 :disabled="reviewSaving === item.record.id"
                 @click="clearReview(item)"
               >
                 清除复核
-              </button>
+              </UButton>
             </div>
           </div>
 
           <footer class="teacher-card__foot">
-            <RouterLink :to="`/session/${item.record.id}`" class="btn btn--secondary btn--sm">查看详情</RouterLink>
-            <button v-if="item.summary" type="button" class="btn btn--ghost btn--sm" @click="copySummary(item)">
+            <UButton :to="`/session/${item.record.id}`" color="neutral" variant="outline" size="sm">查看详情</UButton>
+            <UButton v-if="item.summary" type="button" color="neutral" variant="ghost" size="sm" @click="copySummary(item)">
               {{ copiedId === item.record.id ? '已复制' : '复制摘要' }}
-            </button>
-            <a v-if="item.summary" class="btn btn--ghost btn--sm" :href="exportUrl(item.record.id, 'md')" download>导出 Markdown</a>
+            </UButton>
+            <UButton v-if="item.summary" :href="exportUrl(item.record.id, 'md')" download color="neutral" variant="ghost" size="sm">导出 Markdown</UButton>
           </footer>
         </article>
       </div>
