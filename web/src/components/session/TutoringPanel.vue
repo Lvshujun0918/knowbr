@@ -632,7 +632,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
               <button type="button" class="btn btn--ghost btn--sm" @click="replayRun(run)">
                 {{ replay?.id === run.id ? '收起回放' : '回放' }}
               </button>
-              <div v-if="replay?.id === run.id" class="agent-replay">
+              <div v-if="replay?.id === run.id" class="agent-replay mt-3">
                 <h3 class="card__subtitle">回放：{{ replay.engineLabel || replay.engine }} · {{ replay.actionLabel || replay.action }}</h3>
                 <p class="side-note">决策依据：{{ replay.decision?.reason || replay.actionNote || '—' }}</p>
                 <p class="side-note">{{ replay.durationMs }} ms · {{ replay.totalTokens }} tokens · trace {{ replay.traceId }}</p>
