@@ -55,18 +55,9 @@
 }
 
 .app-brand__mark {
-  display: grid;
   flex: none;
   width: 28px;
   height: 28px;
-  place-items: center;
-  background: var(--c-primary);
-  color: var(--c-on-primary);
-  border-radius: var(--r-sm);
-  font-family: var(--font-heading);
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1;
 }
 
 .app-brand__name {
