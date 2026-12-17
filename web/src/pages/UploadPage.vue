@@ -6,6 +6,7 @@ import { errorMessage } from '../lib/utils'
 import type { Material } from '../types'
 import AlertBox from '../components/AlertBox.vue'
 import EvidenceCardView from '../components/EvidenceCardView.vue'
+import ReportPreview from '../components/ReportPreview.vue'
 
 const router = useRouter()
 
@@ -22,10 +23,6 @@ const isParsing = computed(() => material.value?.status === 'parsing')
 const isParsed = computed(() => material.value?.status === 'parsed')
 const isFailed = computed(() => material.value?.status === 'failed')
 const evidence = computed(() => material.value?.evidence ?? null)
-const previewLines = computed(() => {
-  const md = material.value?.markdown ?? ''
-  return md.length > 12000 ? md.slice(0, 12000) + '\n…（仅预览前 12000 字符，对话时使用完整报告）' : md
-})
 
 function stopPolling(): void {
   if (pollTimer) {
@@ -113,7 +110,7 @@ onBeforeUnmount(stopPolling)
       </h1>
       <p class="page-lead">
         上传实验报告，系统先解析成证据卡，确认后进入对话。
-        PDF、Word、图片由外部 MinerU 服务解析；Markdown、TXT、IPYNB、DOCX 可本地解析。
+        PDF、Word、图片由外部 MinerU 服务解析；Markdown、LaTeX（.tex）、TXT、IPYNB、DOCX 可本地解析并排版预览。
       </p>
     </header>
 
@@ -128,7 +125,7 @@ onBeforeUnmount(stopPolling)
           上传报告文件
         </h2>
         <p class="card__desc">
-          支持 PDF、Word、图片、Markdown、TXT、IPYNB、DOCX。上传前请自行去掉姓名、学号等个人信息。
+          支持 PDF、Word、图片、Markdown、LaTeX（.tex）、TXT、IPYNB、DOCX。上传前请自行去掉姓名、学号等个人信息。
         </p>
         <div class="field">
           <label class="field__label" for="upload-file">选择报告文件</label>
@@ -195,14 +192,11 @@ onBeforeUnmount(stopPolling)
           </div>
         </section>
 
-        <section class="card report-panel">
-          <h2 class="card__title title-with-icon">
-            <span class="title-icon"><UIcon name="i-lucide-scroll-text" /></span>
-            当前报告
-          </h2>
-          <p class="card__desc">解析出的报告正文（预览）；进入对话后会在左侧完整显示。</p>
-          <pre class="report-preview">{{ previewLines }}</pre>
-        </section>
+        <ReportPreview
+          :content="material.markdown ?? ''"
+          :file-type="material.fileType"
+          title="解析出的报告正文"
+        />
       </div>
     </template>
   </div>
@@ -244,7 +238,7 @@ onBeforeUnmount(stopPolling)
 .confirm-grid {
   display: grid;
   gap: var(--sp-4);
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
 .confirm-actions {
@@ -252,24 +246,5 @@ onBeforeUnmount(stopPolling)
   flex-wrap: wrap;
   gap: var(--sp-3);
   margin-top: var(--sp-4);
-}
-.report-preview {
-  max-height: 62vh;
-  overflow: auto;
-  margin: 0;
-  padding: var(--sp-4);
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-sm);
-  background: var(--c-surface-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-small);
-  line-height: 1.65;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-@media (max-width: 900px) {
-  .confirm-grid {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

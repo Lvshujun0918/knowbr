@@ -28,7 +28,7 @@ onMounted(() => {
       </h2>
       <ol class="list list--ordered">
         <li>进入<RouterLink to="/app">上传材料</RouterLink>页面，选择报告文件并上传解析。</li>
-        <li>支持 PDF、Word、图片、Markdown、TXT、IPYNB、DOCX；上传前请自行去掉姓名、学号等个人信息。</li>
+        <li>支持 PDF、Word、图片、Markdown、LaTeX（.tex）、TXT、IPYNB、DOCX；上传前请自行去掉姓名、学号等个人信息。</li>
         <li>解析完成后先查看证据卡与报告原文预览，再点击「确认并进入对话」。</li>
         <li>在对话页的首条回复里写下自己对该报告结果的理解，系统会给出诊断与追问。</li>
       </ol>

@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, ApiError, exportUrl } from '../api/client'
 import { errorMessage } from '../lib/utils'
+import { renderReportInline } from '../lib/report'
 import type {
   ChatMessage,
   ChatResponse,
@@ -15,6 +16,7 @@ import type {
 } from '../types'
 import AlertBox from '../components/AlertBox.vue'
 import EvidenceCardView from '../components/EvidenceCardView.vue'
+import ReportPreview from '../components/ReportPreview.vue'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -189,11 +191,11 @@ watch(
           <dl class="project-facts">
             <template v-if="session.experiment.experimentGoal">
               <dt>目标</dt>
-              <dd>{{ session.experiment.experimentGoal }}</dd>
+              <dd v-html="renderReportInline(session.experiment.experimentGoal)"></dd>
             </template>
             <template v-if="session.experiment.datasetDescription">
               <dt>数据</dt>
-              <dd>{{ session.experiment.datasetDescription }}</dd>
+              <dd v-html="renderReportInline(session.experiment.datasetDescription)"></dd>
             </template>
             <template v-if="session.material">
               <dt>来源</dt>
@@ -202,21 +204,15 @@ watch(
           </dl>
         </section>
 
-        <section v-if="evidence" class="card">
-          <EvidenceCardView :evidence="evidence" />
-        </section>
+        <EvidenceCardView v-if="evidence" :evidence="evidence" />
 
-        <section v-if="reportMarkdown" class="card report-card">
-          <details open>
-            <summary>
-              <h2 class="card__title report-card__title title-with-icon">
-                <span class="title-icon"><UIcon name="i-lucide-scroll-text" /></span>
-                当前报告
-              </h2>
-            </summary>
-            <pre class="report-text">{{ reportMarkdown }}</pre>
-          </details>
-        </section>
+        <ReportPreview
+          v-if="reportMarkdown"
+          :content="reportMarkdown"
+          :file-type="session.material?.fileType"
+          title="当前报告"
+          max-height="58vh"
+        />
       </aside>
 
       <main class="chat-right card">
@@ -497,29 +493,6 @@ watch(
 .project-facts dd {
   margin: 0;
   white-space: pre-wrap;
-}
-.report-card details > summary {
-  cursor: pointer;
-  list-style: none;
-}
-.report-card__title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.report-text {
-  max-height: 48vh;
-  overflow: auto;
-  margin: var(--sp-3) 0 0;
-  padding: var(--sp-3);
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-sm);
-  background: var(--c-surface-2);
-  font-family: var(--font-mono);
-  font-size: var(--fs-caption);
-  line-height: 1.65;
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 .chat-right {
   display: flex;
