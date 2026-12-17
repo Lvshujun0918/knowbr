@@ -14,12 +14,20 @@ const colors = {
   warning: 'warning',
   danger: 'error',
 } as const
+
+const icons = {
+  info: 'i-lucide-info',
+  success: 'i-lucide-circle-check',
+  warning: 'i-lucide-triangle-exclamation-point',
+  danger: 'i-lucide-circle-exclamation-point',
+} as const
 </script>
 
 <template>
   <UAlert
     :color="colors[props.kind]"
     variant="subtle"
+    :icon="icons[props.kind]"
     :title="props.title || undefined"
     :class="`alert-box alert-box--${props.kind}`"
     :role="props.kind === 'danger' ? 'alert' : undefined"

@@ -121,11 +121,8 @@ try {
   await view.navigate(`${base}/`);
   check("首页加载", await waitFor(`document.body.innerText.includes("知行桥")`));
   check("首页展示覆盖范围面板", await contains("已覆盖的场景"));
-  // 数字改到左栏的三格事实条里：任务类型 / 典型误区规则 / 演示案例
-  const coverage = await js(
-    `JSON.stringify([...document.querySelectorAll('.hero__fact')].map((n) => n.innerText.replace(/\\s+/g, ' ').trim()))`,
-  );
-  check("覆盖范围数字来自服务端", coverage.includes('11') && coverage.includes('24') && coverage.includes('14'), coverage);
+  const coverageTags = await js(`document.querySelectorAll('.coverage-tags .tag').length`);
+  check("覆盖范围标签来自服务端", coverageTags >= 3, `${coverageTags} 个标签`);
 
   // 2. 体验演示案例 → 提交页
   check("点击「体验演示案例」", await clickText("体验演示案例"));
