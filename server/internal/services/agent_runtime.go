@@ -18,6 +18,7 @@ const (
 	defaultMaxSteps          = 5
 	defaultToolResultRunes   = 800
 	defaultHistoryLimit      = 100
+	defaultRunHistoryLimit   = 500
 )
 
 // LoadAgentConfig 从环境变量读取智能体运行配置，默认行为与原实现保持一致。
@@ -27,6 +28,7 @@ func LoadAgentConfig() AgentConfig {
 		MaxSteps:           envPositiveInt("ZXQ_AGENT_MAX_STEPS", defaultMaxSteps),
 		ToolResultMaxRunes: envPositiveInt("ZXQ_AGENT_TOOL_RESULT_MAX_RUNES", defaultToolResultRunes),
 		HistoryLimit:       envPositiveInt("ZXQ_AGENT_HISTORY_LIMIT", defaultHistoryLimit),
+		RunHistoryLimit:    envPositiveInt("ZXQ_AGENT_RUN_HISTORY_LIMIT", defaultRunHistoryLimit),
 	}
 	rawEngines := strings.TrimSpace(os.Getenv("ZXQ_AGENT_ENGINES"))
 	if rawEngines == "" {
@@ -68,6 +70,9 @@ func (c AgentConfig) normalized() AgentConfig {
 	}
 	if c.HistoryLimit <= 0 {
 		c.HistoryLimit = defaultHistoryLimit
+	}
+	if c.RunHistoryLimit <= 0 {
+		c.RunHistoryLimit = defaultRunHistoryLimit
 	}
 	if len(c.EngineOrder) == 0 {
 		for _, part := range strings.Split(defaultEngineOrder, ",") {
@@ -259,6 +264,7 @@ func (r *AgentRuntime) Decide(ctx context.Context, in AgentInput, emit func(Agen
 			if step.DurationMs == 0 && name != AgentEngineRule {
 				step.DurationMs = time.Since(started).Milliseconds()
 			}
+			step.EngineLabel = EngineLabel(name)
 			result.Step = step
 			return finish()
 		}
@@ -274,6 +280,7 @@ func (r *AgentRuntime) Decide(ctx context.Context, in AgentInput, emit func(Agen
 	}
 
 	base.Engine = AgentEngineRule
+	base.EngineLabel = EngineLabel(AgentEngineRule)
 	base.DecidedBy = AgentDecidedByRule
 	base.DurationMs = 0
 	base.TraceID = traceID

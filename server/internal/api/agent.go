@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"time"
 
@@ -72,6 +73,7 @@ func (s *Server) GetAgentDecision(c *gin.Context) {
 		return
 	}
 	result := s.runAgentDecision(c.Request.Context(), sess, nil)
+	s.recordAgentRun(sess, result, services.ExecResult{})
 	c.JSON(200, gin.H{"ok": true, "agent": result.Step})
 }
 
@@ -113,6 +115,7 @@ func (s *Server) AgentStepEndpoint(c *gin.Context) {
 	if execResult.HintState != nil {
 		resp["hintState"] = *execResult.HintState
 	}
+	s.recordAgentRun(sess, result, execResult)
 
 	// 不论这一步有没有产生副作用，都把「最近一次决策链路」落到会话上，教师视图可核对。
 	sess.UpdatedAt = time.Now().UTC()
@@ -175,6 +178,14 @@ func (s *Server) AgentStream(c *gin.Context) {
 		send(ev.Type, ev)
 	}
 	result := <-done
+	// SSE 决策也落库并更新会话最近链路，保证每一步都可回放、可观测。
+	sess.LastEngine = result.Step.Engine
+	sess.LastLatencyMs = int(result.Step.DurationMs)
+	sess.UpdatedAt = time.Now().UTC()
+	if err := s.store.Save(sess); err != nil {
+		log.Printf("保存 SSE 智能体决策记录失败：%v", err)
+	}
+	s.recordAgentRun(sess, result, services.ExecResult{})
 	send("decision", result.Step)
 	send("done", gin.H{
 		"engine": result.Step.Engine, "durationMs": result.Step.DurationMs, "traceId": result.TraceID,

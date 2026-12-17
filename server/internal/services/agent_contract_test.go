@@ -236,7 +236,7 @@ func TestAgentRuntimeFallsBackToRule(t *testing.T) {
 }
 
 func defaultConfig() AgentConfig {
-	return AgentConfig{MaxSteps: reactMaxSteps, ToolResultMaxRunes: defaultToolResultRunes, HistoryLimit: defaultHistoryLimit}
+	return AgentConfig{MaxSteps: reactMaxSteps, ToolResultMaxRunes: defaultToolResultRunes, HistoryLimit: defaultHistoryLimit, RunHistoryLimit: defaultRunHistoryLimit}
 }
 
 // 环境变量配置能驱动引擎链、超时与预算，且 rule 始终固定在链尾。

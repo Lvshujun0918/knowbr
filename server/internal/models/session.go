@@ -144,6 +144,63 @@ type Session struct {
 	TeacherVerdict    string `gorm:"size:16;index" json:"-"`
 }
 
+// AgentRun 记录智能体每一次决策运行，供教师视图观测、回放与评测使用。
+type AgentRun struct {
+	ID               string    `gorm:"primaryKey;size:40" json:"id"`
+	SessionID        string    `gorm:"size:40;index" json:"sessionId"`
+	CreatedAt        time.Time `json:"createdAt"`
+	TraceID          string    `gorm:"size:40;index" json:"traceId"`
+	Engine           string    `gorm:"size:32" json:"engine"`
+	EngineLabel      string    `gorm:"size:40" json:"engineLabel"`
+	DecidedBy        string    `gorm:"size:16" json:"decidedBy"`
+	Action           string    `gorm:"size:32" json:"action"`
+	ActionLabel      string    `gorm:"size:64" json:"actionLabel"`
+	FallbackReason   string    `gorm:"type:text" json:"fallbackReason,omitempty"`
+	FallbacksJSON    string    `gorm:"type:text" json:"-"`
+	DurationMs       int64     `json:"durationMs"`
+	PromptTokens     int       `json:"promptTokens"`
+	CompletionTokens int       `json:"completionTokens"`
+	TotalTokens      int       `json:"totalTokens"`
+	ToolCallsJSON    string    `gorm:"type:text" json:"-"`
+	DecisionJSON     string    `gorm:"type:text" json:"-"`
+	ActionExecuted   bool      `json:"actionExecuted"`
+	ActionNote       string    `gorm:"type:text" json:"actionNote,omitempty"`
+	PromptID         string    `gorm:"size:64" json:"promptId,omitempty"`
+	PromptVersion    string    `gorm:"size:16" json:"promptVersion,omitempty"`
+}
+
+// AgentFallback 是一次引擎链回退记录。
+type AgentFallback struct {
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Reason string `json:"reason"`
+}
+
+// AgentRunDTO 是返回给前端与教师视图的决策运行记录。
+type AgentRunDTO struct {
+	ID               string          `json:"id"`
+	SessionID        string          `json:"sessionId"`
+	CreatedAt        string          `json:"createdAt"`
+	TraceID          string          `json:"traceId"`
+	Engine           string          `json:"engine"`
+	EngineLabel      string          `json:"engineLabel"`
+	DecidedBy        string          `json:"decidedBy"`
+	Action           string          `json:"action"`
+	ActionLabel      string          `json:"actionLabel"`
+	Fallbacks        []AgentFallback `json:"fallbacks"`
+	FallbackReason   string          `json:"fallbackReason,omitempty"`
+	DurationMs       int64           `json:"durationMs"`
+	PromptTokens     int             `json:"promptTokens"`
+	CompletionTokens int             `json:"completionTokens"`
+	TotalTokens      int             `json:"totalTokens"`
+	ToolCalls        json.RawMessage `json:"toolCalls,omitempty"`
+	Decision         json.RawMessage `json:"decision,omitempty"`
+	ActionExecuted   bool            `json:"actionExecuted"`
+	ActionNote       string          `json:"actionNote,omitempty"`
+	PromptID         string          `json:"promptId,omitempty"`
+	PromptVersion    string          `json:"promptVersion,omitempty"`
+}
+
 // ExperimentDTO 是提交材料在接口返回中的结构。
 type ExperimentDTO struct {
 	ExperimentTitle    string   `json:"experimentTitle"`

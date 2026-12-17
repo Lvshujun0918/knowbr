@@ -76,6 +76,7 @@ func (s *Server) Router() *gin.Engine {
 		apiGroup.DELETE("/sessions/:id", s.DeleteSession)
 		apiGroup.POST("/sessions/:id/hints", s.AddHint)
 		apiGroup.GET("/sessions/:id/agent", s.GetAgentDecision)
+		apiGroup.GET("/sessions/:id/agent/runs", s.AgentRuns)
 		apiGroup.GET("/sessions/:id/agent/stream", s.AgentStream)
 		apiGroup.POST("/sessions/:id/agent/step", s.AgentStepEndpoint)
 		apiGroup.POST("/sessions/:id/revisions", s.AddRevision)
@@ -239,14 +240,26 @@ func (s *Server) TeacherOverview(c *gin.Context) {
 		fail(c, 500, "INTERNAL", "读取记录失败："+err.Error(), "")
 		return
 	}
+	runs, _ := s.store.ListAgentRuns("", 500)
+	latestRunBySession := map[string]models.AgentRun{}
+	for _, run := range runs {
+		if _, exists := latestRunBySession[run.SessionID]; !exists {
+			latestRunBySession[run.SessionID] = run
+		}
+	}
 	records := make([]gin.H, 0, len(list))
 	for i := range list {
+		var lastRun any
+		if run, ok := latestRunBySession[list[i].ID]; ok {
+			lastRun = agentRunDTO(run)
+		}
 		records = append(records, gin.H{
 			"record":       s.recordDTO(&list[i]),
 			"mainIssue":    list[i].MainIssue,
 			"hintLevels":   hintLevels(list[i]),
 			"summary":      list[i].TeacherSummary,
 			"intervention": list[i].TeacherIntervention,
+			"lastRun":      lastRun,
 		})
 	}
 	real, demo := countDemo(list)
@@ -260,6 +273,7 @@ func (s *Server) TeacherOverview(c *gin.Context) {
 		"commonIssues":   commonIssues(list),
 		"byTaskType":     teacherTaskStats(list),
 		"transferChecks": transferChecks(list),
+		"agentQuality":   agentQualitySummary(runs),
 		"reviewOptions":  teacherVerdicts,
 		"note":           note,
 		"counts":         gin.H{"total": len(list), "real": real, "demo": demo},

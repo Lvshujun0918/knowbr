@@ -148,6 +148,8 @@ type AgentStep struct {
 	DurationMs int64 `json:"durationMs,omitempty"`
 	// TraceID 是本次运行的追踪编号，便于回放与日志排查。
 	TraceID string `json:"traceId,omitempty"`
+	// EngineLabel 是决策链路的中文名，由注册表提供，界面无需硬编码。
+	EngineLabel string `json:"engineLabel,omitempty"`
 }
 
 // AgentPolicyNote 说明这一步的性质，避免把确定性策略说成自由推理。
@@ -258,6 +260,7 @@ func DecideNextAction(in AgentInput) AgentStep {
 	step.Title = agentActionTitle(step.Action)
 	step.DecidedBy = AgentDecidedByRule
 	step.Engine = AgentEngineRule
+	step.EngineLabel = EngineLabel(step.Engine)
 	return step
 }
 

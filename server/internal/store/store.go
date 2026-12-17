@@ -32,7 +32,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&models.Session{}); err != nil {
+	if err := db.AutoMigrate(&models.Session{}, &models.AgentRun{}); err != nil {
 		return nil, err
 	}
 	return &Store{db: db}, nil
@@ -72,7 +72,7 @@ func (s *Store) List(limit int) ([]models.Session, error) {
 	return list, nil
 }
 
-// Delete 删除一条记录。
+// Delete 删除一条记录及其决策运行记录。
 func (s *Store) Delete(id string) error {
 	res := s.db.Delete(&models.Session{}, "id = ?", id)
 	if res.Error != nil {
@@ -81,13 +81,54 @@ func (s *Store) Delete(id string) error {
 	if res.RowsAffected == 0 {
 		return ErrNotFound
 	}
+	_ = s.db.Where("session_id = ?", id).Delete(&models.AgentRun{}).Error
 	return nil
 }
 
-// DeleteAll 清空全部记录，返回删除条数。
+// DeleteAll 清空全部记录与决策运行记录，返回删除的会话条数。
 func (s *Store) DeleteAll() (int64, error) {
 	res := s.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&models.Session{})
-	return res.RowsAffected, res.Error
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	_ = s.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&models.AgentRun{}).Error
+	return res.RowsAffected, nil
+}
+
+// CreateAgentRun 保存一次智能体决策运行记录。
+func (s *Store) CreateAgentRun(run *models.AgentRun) error {
+	return s.db.Create(run).Error
+}
+
+// ListAgentRuns 按时间倒序返回某会话（或全部会话，sessionID 为空时）的决策运行记录。
+func (s *Store) ListAgentRuns(sessionID string, limit int) ([]models.AgentRun, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
+	q := s.db.Order("created_at DESC").Limit(limit)
+	if sessionID != "" {
+		q = q.Where("session_id = ?", sessionID)
+	}
+	var runs []models.AgentRun
+	if err := q.Find(&runs).Error; err != nil {
+		return nil, err
+	}
+	return runs, nil
+}
+
+// PruneAgentRuns 只保留最近 keep 条决策运行记录，避免演示数据库无限增长。
+func (s *Store) PruneAgentRuns(keep int) error {
+	if keep <= 0 {
+		keep = 500
+	}
+	var ids []string
+	if err := s.db.Model(&models.AgentRun{}).Order("created_at DESC").Limit(keep).Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.db.Where("id NOT IN ?", ids).Delete(&models.AgentRun{}).Error
 }
 
 // Count 返回记录总数。

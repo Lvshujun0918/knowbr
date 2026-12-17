@@ -344,10 +344,14 @@ func (s *Server) AddRevision(c *gin.Context) {
 	if s.llm.Available() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 45*time.Second)
 		decision := s.runAgentDecision(ctx, sess, nil)
+		sess.LastEngine = decision.Step.Engine
+		sess.LastLatencyMs = int(decision.Step.DurationMs)
+		traceExec := services.ExecResult{}
 		if spec, ok := services.ActionSpecByCode(decision.Step.Action); ok && spec.AutoCanAct {
 			hadLevel := hasHintLevel(hints, decision.Step.SuggestHintLevel)
 			execResult, err := s.executeAgentAction(ctx, sess, decision.Step)
 			if err == nil && execResult.Executed {
+				traceExec = execResult
 				if execResult.Hints != nil {
 					hints = execResult.Hints
 				}
@@ -359,6 +363,7 @@ func (s *Server) AddRevision(c *gin.Context) {
 				}
 			}
 		}
+		s.recordAgentRun(sess, decision, traceExec)
 		cancel()
 	}
 

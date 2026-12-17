@@ -345,6 +345,7 @@ type AgentConfig struct {
 	MaxSteps           int
 	ToolResultMaxRunes int
 	HistoryLimit       int
+	RunHistoryLimit    int
 }
 
 // FallbackRecord 记录一次引擎链回退，供观测与评测使用。
