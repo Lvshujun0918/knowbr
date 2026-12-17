@@ -36,6 +36,19 @@
 8. 质量门一条命令。`make check` 跑后端 vet/test/build 加前端单元测试、类型检查、打包，CI 跑同一套；`make eval` 由测试生成十四案例评测矩阵 `docs/EVALUATION.md`，`make agent-eval` 生成十八状态决策评测矩阵 `docs/AGENT_EVAL.md`。见 `Makefile`、`.github/workflows/ci.yml`、`server/internal/api/evaluation_test.go` 与 `server/cmd/agent-eval`。
 9. 智能体至今可扩展：每次决策的运行记录（引擎、动作、耗时、token、工具轨迹、回退原因、决策快照）持久化到 `agent_runs`，支持 `GET /api/sessions/:id/agent/runs` 与前端回放；SSE 协议 v2 推送 `tool_start/tool_end/fallback/action_executed/usage/run_end`；教师视图汇总运行数、回退率、平均耗时、累计 token；记忆检索抽象为 `MemoryRetriever`，任务类型扩展走 `TaskProfile` 注册表。完整结构与扩展步骤见 `docs/AGENT_ARCH.md`。
 
+## 上传报告与对话式学习（新流程）
+
+除了旧版五步页面（`/submit` → `/session/:id`，保留作回退与对照），现在提供两页式新流程：
+
+1. **上传解析页 `/app`**：上传报告文件或粘贴文本。PDF、图片、Office 文件通过外部 MinerU HTTP API 解析（不随主容器打包，Agent API 免 token 限制单文件 10MB/20 页，配置 `ZXQ_MINERU_TOKEN` 后可用 Standard API 至 200MB/200 页）；Markdown、TXT、PY、IPYNB、DOCX 在本地解析。解析结果先显示为通用证据卡（目标、核心声明、方法、数据、关键结果、局限、证据类型）和报告原文预览，确认后进入对话。
+2. **对话工作台 `/chat/:id`**：左侧是项目信息、证据卡和当前报告原文，右侧是对话。首条学生回复记为学生自己的实验解释并触发诊断，随后先回答针对报告的提问（配置大模型时走带数字校验的 `AnswerQuestion`；规则模式只摘录报告原文），再给出诊断卡与反问。提示、修正解释、迁移题、评分与学习摘要都作为卡片消息出现在对话中，服务端复用原有诊断/提示/迁移/评分引擎与接口约束（例如作答前不返回参考答案）。
+3. **未知项目回退**：报告没有命中既有任务画像时按「通用项目」处理，不强行归入分类指标等任务，也不套用分类指标完整性检查；通用诊断只核对学生的表述是否引用了报告结果、数值是否有出处、是否说明了理由，并如实标注能力边界。证据卡是「通用层 + 按需专项层」，分类混淆矩阵等专项内容只在报告中出现时填入，并在前端调用 `/api/metrics/compute` 同源规则重算。
+4. **教师视图保留**：教师视图、学习记录、人工复核、按任务类型统计与可观测性继续读取同一份会话数据；从材料创建的记录在记录页会回到对话页，旧流程记录仍进五步会话页。
+
+新增接口：`POST /api/materials`（JSON 粘贴或 multipart 文件）、`GET /api/materials/:id`、`POST /api/materials/:id/sessions`、`GET/POST /api/sessions/:id/chat`、`POST /api/sessions/:id/chat/action`。相关环境变量见 `.env.example`：`ZXQ_MINERU_TOKEN`、`ZXQ_MINERU_BASE_URL`、`ZXQ_MINERU_DISABLED`、`ZXQ_MINERU_TIMEOUT_SECONDS`、`ZXQ_MATERIAL_MAX_MB`、`ZXQ_MATERIALS_DIR`。
+
+局限：MinerU 解析依赖网络与第三方服务，未配置/不可用时 PDF、图片只能退回粘贴文本或手动填表；解析出的证据卡是规则抽取的草稿，数字与矩阵仍需学生在确认页/对话中核对；通用项目诊断只做证据引用与主张核对，不声称掌握度判定；对话式流程的界面自动化测试尚未补齐（旧流程 36 项冒烟仍保留）。
+
 ## 依赖选型
 
 前端只引入两类库，都能替换，不绑定某家的视觉风格：
@@ -220,7 +233,7 @@ go run .
 ## 6. 暂未实现 / 已知限制
 
 - 未实现账号体系、真实班级管理与教务系统对接；教师视图只展示本机记录与共性问题计数，**不生成班级通过率、诊断准确率等未经测量的统计**。
-- 不执行用户提交的 Python 代码，不解析 PDF/Word/图片；输入以文本为主。
+- 不执行用户提交的 Python 代码。新流程可通过外部 MinerU 解析 PDF/Word/图片（需网络；未配置或不可用时只支持 Markdown、TXT、IPYNB、DOCX 本地解析与粘贴文本）；旧版填表流程仍以文本为主。
 - 大模型接入为可选增强，未配置时完全走规则引擎；已在 OpenCode Go 订阅的 DeepSeek V4.1 Flash 上完成过一次真实联通验证（诊断与摘要各一次调用），但仅此一次人工联调，未做长期线上稳定性与多服务商适配验证。接口、超时、请求头与会话标识、结构校验、编造数值拒绝与回退路径均有自动化测试覆盖（含成功路径）。
 - 迁移题评分为关键词规则打分，只反映要点覆盖情况，不等于人工评分或正式考试成绩。
 - 迁移题属于规则模板组合生成（未调用大模型）：情境与数据条件来自模板参数，不是开放式自由生成；界面与接口都会标注题目来源。
