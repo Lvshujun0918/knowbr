@@ -47,7 +47,7 @@ onMounted(async () => {
 
 function selectPanel(i: number): void {
   if (i === 0) {
-    void router.push('/submit')
+    void router.push('/app')
     return
   }
   activePanel.value = i

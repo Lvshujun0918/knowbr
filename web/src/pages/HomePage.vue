@@ -1,12 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { appState, ensureDemoCases, ensureMeta, setDraft } from '../state'
+import { appState, ensureMeta } from '../state'
 import ModeBadge from '../components/ModeBadge.vue'
-
-const router = useRouter()
-const loadingDemo = ref(false)
-const demoError = ref('')
 
 const meta = computed(() => appState.meta)
 
@@ -19,7 +14,7 @@ const stepIcons: Record<string, string> = {
 }
 
 const stepDescs: Record<string, string> = {
-  submit: '上传报告或填写表单，系统先解析成证据卡。',
+  submit: '上传报告，系统先解析成证据卡。',
   diagnosis: '核对证据完备性，把解释拆成逐条主张。',
   tutoring: '按需获取三级提示，提交修正后的解释。',
   transfer: '换新情境独立作答，再看评分与参考。',
@@ -84,24 +79,6 @@ const previewTabs: { key: PreviewKey; label: string; icon: string }[] = [
 onMounted(() => {
   void ensureMeta()
 })
-
-/** 体验演示案例：加载核心演示案例（case-imbalance），填入草稿后进入提交页。 */
-async function tryDemo(): Promise<void> {
-  loadingDemo.value = true
-  demoError.value = ''
-  try {
-    await ensureDemoCases()
-    const core = appState.demoCases?.find((c) => c.id === 'case-imbalance') ?? appState.demoCases?.[0]
-    if (!core) {
-      demoError.value = '演示案例加载失败，请确认服务端已启动后重试。'
-      return
-    }
-    setDraft({ caseId: core.id, caseName: core.name, dataNotice: core.dataNotice, submission: core.submission })
-    await router.push('/submit')
-  } finally {
-    loadingDemo.value = false
-  }
-}
 </script>
 
 <template>
@@ -123,27 +100,18 @@ async function tryDemo(): Promise<void> {
           <UButton to="/app" color="primary" size="xl" icon="i-lucide-upload">
             上传报告，开始学习诊断
           </UButton>
-          <UButton
-            type="button"
-            color="neutral"
-            variant="outline"
-            size="xl"
-            icon="i-lucide-circle-play"
-            :loading="loadingDemo"
-            @click="tryDemo"
-          >
-            {{ loadingDemo ? '正在加载演示案例…' : '体验演示案例' }}
+          <UButton to="/records" color="neutral" variant="outline" size="xl" icon="i-lucide-clipboard-list">
+            查看学习记录
           </UButton>
         </div>
         <div class="hero__links">
-          <UButton to="/records" color="neutral" variant="ghost" size="sm" icon="i-lucide-clipboard-list">
-            查看学习记录 / 教师反馈
+          <UButton to="/teacher" color="neutral" variant="ghost" size="sm" icon="i-lucide-graduation-cap">
+            教师视图
           </UButton>
           <UButton to="/help" color="neutral" variant="ghost" size="sm" icon="i-lucide-book-open">
             使用说明
           </UButton>
         </div>
-        <p v-if="demoError" class="form-error" role="alert">{{ demoError }}</p>
       </div>
 
       <aside class="hero__preview" aria-label="诊断工作台预览">
@@ -307,21 +275,13 @@ async function tryDemo(): Promise<void> {
     <section class="home-cta" aria-labelledby="cta-title">
       <p class="home-cta__eyebrow">知行桥</p>
       <h2 id="cta-title" class="section-title">从一份实验报告开始</h2>
-      <p class="section-desc">上传报告或先用演示案例走一遍，看看学生到底卡在哪一步。</p>
+      <p class="section-desc">上传一份实验报告，走完诊断、辅导与迁移测试。</p>
       <div class="hero__actions">
         <UButton to="/app" color="primary" size="xl" icon="i-lucide-upload">
           上传报告，开始学习诊断
         </UButton>
-        <UButton
-          type="button"
-          color="neutral"
-          variant="outline"
-          size="xl"
-          icon="i-lucide-circle-play"
-          :loading="loadingDemo"
-          @click="tryDemo"
-        >
-          {{ loadingDemo ? '正在加载演示案例…' : '用演示案例体验' }}
+        <UButton to="/records" color="neutral" variant="outline" size="xl" icon="i-lucide-clipboard-list">
+          查看学习记录
         </UButton>
       </div>
     </section>

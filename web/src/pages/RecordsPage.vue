@@ -126,7 +126,7 @@ onMounted(load)
         <p class="page-lead">保存在本机服务端数据库中的学习过程记录。</p>
       </div>
       <div class="page-head__actions">
-        <UButton to="/submit" color="primary" icon="i-lucide-plus">开始新的学习诊断</UButton>
+        <UButton to="/app" color="primary" icon="i-lucide-plus">开始新的学习诊断</UButton>
         <UButton v-if="records.length > 0" type="button" color="error" variant="solid" icon="i-lucide-trash" :loading="clearing" @click="askClear">
           {{ clearing ? '正在清空…' : '清空全部' }}
         </UButton>
@@ -142,7 +142,7 @@ onMounted(load)
       <UButton type="button" color="neutral" variant="outline" icon="i-lucide-refresh-cw" @click="load">重试</UButton>
     </StateBlock>
     <StateBlock v-else-if="records.length === 0" variant="empty" title="还没有学习记录" message="提交一次实验材料并完成诊断后，记录会显示在这里。">
-      <UButton to="/submit" color="primary" icon="i-lucide-plus">开始学习诊断</UButton>
+      <UButton to="/app" color="primary" icon="i-lucide-plus">开始学习诊断</UButton>
     </StateBlock>
 
     <template v-else>

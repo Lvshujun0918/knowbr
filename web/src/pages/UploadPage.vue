@@ -146,8 +146,7 @@ onBeforeUnmount(stopPolling)
           {{ busy ? '正在上传…' : '上传并解析' }}
         </UButton>
         <p class="upload-note">
-          解析不了 PDF/图片时可以改为上传 Markdown、TXT、DOCX 文本类文件，或回到
-          <RouterLink to="/submit">旧版填表流程</RouterLink>。
+          解析不了 PDF/图片时可以改为上传 Markdown、TXT 或 DOCX 文本类文件。
         </p>
       </section>
     </template>
@@ -174,7 +173,7 @@ onBeforeUnmount(stopPolling)
         </p>
         <div v-else-if="isFailed" class="material-status__failed">
           <p class="form-error" role="alert">{{ material.error || '解析失败。' }}</p>
-          <p class="field__hint">可以换个文件重试，或上传 Markdown、TXT、DOCX 文本类文件；也可以回到旧版填表流程。</p>
+          <p class="field__hint">可以换个文件重试，或上传 Markdown、TXT、DOCX 文本类文件。</p>
         </div>
       </section>
 
@@ -193,7 +192,6 @@ onBeforeUnmount(stopPolling)
             <UButton type="button" color="primary" size="lg" icon="i-lucide-message-square-text" :loading="confirming" @click="confirmMaterial">
               {{ confirming ? '正在进入对话…' : '确认并进入对话' }}
             </UButton>
-            <UButton to="/submit" color="neutral" variant="ghost" icon="i-lucide-file-pen-line">改用旧版表单</UButton>
           </div>
         </section>
 

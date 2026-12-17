@@ -32,10 +32,6 @@ onMounted(() => {
               <UIcon name="i-lucide-upload" class="app-nav__icon" />
               上传材料
             </RouterLink>
-            <RouterLink to="/submit" class="app-nav__link" :class="{ 'is-active': route.path === '/submit' }">
-              <UIcon name="i-lucide-file-pen-line" class="app-nav__icon" />
-              旧版填表
-            </RouterLink>
             <RouterLink to="/records" class="app-nav__link" :class="{ 'is-active': route.path === '/records' }">
               <UIcon name="i-lucide-clipboard-list" class="app-nav__icon" />
               学习记录

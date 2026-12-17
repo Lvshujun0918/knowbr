@@ -18,7 +18,7 @@ onMounted(() => {
         <span class="page-title__icon"><UIcon name="i-lucide-book-open" /></span>
         使用说明
       </h1>
-      <p class="page-lead">怎么加载预置案例、走完一轮学习，以及这套系统能看到什么、看不到什么。</p>
+      <p class="page-lead">怎么上传实验报告、走完一轮学习，以及这套系统能看到什么、看不到什么。</p>
     </header>
 
     <div class="card">
@@ -27,10 +27,10 @@ onMounted(() => {
         快速上手
       </h2>
       <ol class="list list--ordered">
-        <li>进入<RouterLink to="/submit">提交实验材料</RouterLink>页面，点击「加载演示案例」。</li>
-        <li>选择一个案例（推荐「类别极不平衡的三分类任务」核心演示），点击「填入此案例」，所有字段会自动填好。</li>
-        <li>也可以在首页点击「体验演示案例」，直接带着核心案例进入提交页。</li>
-        <li>演示案例的数据是人工构造的教学数据，页面中会以「模拟案例」标签明确标注。</li>
+        <li>进入<RouterLink to="/app">上传材料</RouterLink>页面，选择报告文件并上传解析。</li>
+        <li>支持 PDF、Word、图片、Markdown、TXT、IPYNB、DOCX；上传前请自行去掉姓名、学号等个人信息。</li>
+        <li>解析完成后先查看证据卡与报告原文预览，再点击「确认并进入对话」。</li>
+        <li>在对话页的首条回复里写下自己对该报告结果的理解，系统会给出诊断与追问。</li>
       </ol>
     </div>
 
@@ -40,11 +40,11 @@ onMounted(() => {
         走完一轮：诊断、辅导、迁移、反馈
       </h2>
       <ol class="list list--ordered">
-        <li><strong>提交材料</strong>：填写实验信息，「学生自己的实验解释」为必填；混淆矩阵可按表格填写或粘贴文本，系统会实时校验并计算指标。</li>
-        <li><strong>学习诊断</strong>：点击「开始诊断」，查看主要问题、引用的证据、诊断理由与掌握情况。</li>
-        <li><strong>分层辅导</strong>：先「给我一级提示」（只给观察方向），需要时再升级到二级提示或局部示例；用自己的话重新解释并提交，系统会反馈是否有所修正。</li>
-        <li><strong>迁移测试</strong>：进入后阅读新情境题，先独立作答并提交，再查看各维度评分与理由，之后才能查看参考答案。</li>
-        <li><strong>学习反馈</strong>：点击「完成本次学习」，查看结构化反馈，可复制或导出为 Markdown / TXT。</li>
+        <li><strong>上传材料</strong>：上传报告文件，系统解析成通用证据卡并显示报告原文预览。</li>
+        <li><strong>学习诊断</strong>：在对话中写下自己的理解，查看诊断卡、逐条主张与证据边界。</li>
+        <li><strong>分层辅导</strong>：在对话中获取三级提示，提交修正后的解释并查看反馈。</li>
+        <li><strong>迁移测试</strong>：进入迁移测试后先独立作答，再查看逐维评分与参考答案。</li>
+        <li><strong>学习反馈</strong>：点击「完成本次学习」，查看学习摘要，可导出 Markdown / TXT。</li>
       </ol>
     </div>
 
