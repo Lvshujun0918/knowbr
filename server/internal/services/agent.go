@@ -140,6 +140,8 @@ type AgentStep struct {
 	Engine string `json:"engine,omitempty"`
 	// DurationMs 是本次决策耗时，界面用来显示「用了多久」。
 	DurationMs int64 `json:"durationMs,omitempty"`
+	// TraceID 是本次运行的追踪编号，便于回放与日志排查。
+	TraceID string `json:"traceId,omitempty"`
 }
 
 // AgentPolicyNote 说明这一步的性质，避免把确定性策略说成自由推理。
@@ -147,6 +149,7 @@ const AgentPolicyNote = "本步骤由服务端的确定性策略引擎计算得�
 
 // AgentInput 是决策所需的全部状态。
 type AgentInput struct {
+	SessionID         string
 	Status            string
 	TaskType          string
 	Diagnosis         Diagnosis
@@ -577,6 +580,27 @@ func (c *LLMClient) DecideWithLLM(ctx context.Context, in AgentInput, base Agent
 	if err != nil {
 		return base, err
 	}
+	return applyLLMDecisionText(raw, in, base, candidates, AgentEngineSingleShot, time.Since(started))
+}
+
+// nextHintLevel 按当前状态给出下一级提示等级；模型选 give_hint 时与规则引擎保持一致。
+func nextHintLevel(in AgentInput, base AgentStep) int {
+	level := in.HintState.NextLevel
+	if base.Action == AgentGiveHint && base.SuggestHintLevel >= 1 && base.SuggestHintLevel <= 3 {
+		level = base.SuggestHintLevel
+	}
+	if level < 1 {
+		level = 1
+	}
+	if level > 3 {
+		level = 3
+	}
+	return level
+}
+
+// applyLLMDecisionText 统一解析和校验单轮决策与 ReAct 决策的 JSON 输出。
+// 两条模型链路共用同一套允许集合、理由长度与数字有据校验，避免规则漂移。
+func applyLLMDecisionText(raw string, in AgentInput, base AgentStep, candidates []string, engine string, duration time.Duration) (AgentStep, error) {
 	var parsed struct {
 		Action string `json:"action"`
 		Reason string `json:"reason"`
@@ -605,31 +629,20 @@ func (c *LLMClient) DecideWithLLM(ctx context.Context, in AgentInput, base Agent
 	if bad, _ := ungroundedNumber(reason, agentAllowedNumbers(in)); bad != "" {
 		return base, fmt.Errorf("决策理由引入了未提供的数值「%s」", bad)
 	}
-
 	step := base
 	step.Action = action
 	step.ActionLabel = agentActionLabel(action)
 	step.Title = agentActionTitle(action)
 	step.Reason = reason
 	step.DecidedBy = AgentDecidedByLLM
+	step.Engine = engine
+	step.DurationMs = duration.Milliseconds()
 	if action == AgentGiveHint {
-		level := base.SuggestHintLevel
-		if base.Action != AgentGiveHint || level < 1 || level > 3 {
-			level = in.HintState.NextLevel
-		}
-		if level < 1 {
-			level = 1
-		}
-		if level > 3 {
-			level = 3
-		}
-		step.SuggestHintLevel = level
-		step.CanAct = true
+		step.SuggestHintLevel = nextHintLevel(in, base)
 	} else {
 		step.SuggestHintLevel = 0
 	}
-	step.Engine = AgentEngineSingleShot
-	step.DurationMs = time.Since(started).Milliseconds()
+	step.CanAct = actionAutoCanAct(action)
 	return step, nil
 }
 

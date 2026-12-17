@@ -126,6 +126,9 @@ func executeToolCall(t AgentTool, env ToolEnv, args json.RawMessage, onEvent fun
 		result = "工具执行失败：" + err.Error()
 	}
 	took := time.Since(started)
+	if env.MaxResultRunes > 0 {
+		result = truncate(result, env.MaxResultRunes)
+	}
 	call := AgentToolCall{
 		Name: spec.Name, Purpose: spec.Purpose, Result: result,
 		DurationMs: took.Milliseconds(),

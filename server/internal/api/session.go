@@ -336,23 +336,26 @@ func (s *Server) AddRevision(c *gin.Context) {
 	}
 	sess.UpdatedAt = time.Now().UTC()
 
-	// 修正解释提交后，智能体接着判断下一步：如果仍需提示，就直接给出下一级，
-	// 学生不用再点一次；要等学生作答或补材料的动作保持不动。
+	// 修正解释提交后，智能体接着判断下一步：可自动执行的动作（例如给出下一级提示）
+	// 通过统一 Executor 执行，学生不用再点一次；需要学生作答或补材料的动作保持不动。
 	var autoHint *models.Hint
 	hints, _ := decodeJSON[[]models.Hint](sess.HintsJSON)
 	newState := res.State
 	if s.llm.Available() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 35*time.Second)
-		in := s.agentInput(sess)
-		next := s.decideWithFallback(ctx, in, services.DecideNextAction(in), nil)
-		if next.Action == services.AgentGiveHint {
-			if h, st, err := s.buildHint(ctx, sess, next.SuggestHintLevel, false); err == nil {
-				if !hasHintLevel(hints, h.Level) {
-					hints = append(hints, h)
-					sess.HintsJSON = encodeJSON(hints)
-					newState = st
-					sess.HintStateJSON = encodeJSON(st)
-					autoHint = &h
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 45*time.Second)
+		decision := s.runAgentDecision(ctx, sess, nil)
+		if spec, ok := services.ActionSpecByCode(decision.Step.Action); ok && spec.AutoCanAct {
+			hadLevel := hasHintLevel(hints, decision.Step.SuggestHintLevel)
+			execResult, err := s.executeAgentAction(ctx, sess, decision.Step)
+			if err == nil && execResult.Executed {
+				if execResult.Hints != nil {
+					hints = execResult.Hints
+				}
+				if execResult.HintState != nil {
+					newState = *execResult.HintState
+				}
+				if execResult.Hint != nil && !hadLevel {
+					autoHint = execResult.Hint
 				}
 			}
 		}

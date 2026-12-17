@@ -1,12 +1,16 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"sync"
+	"time"
+
+	"knowbr/server/internal/models"
 )
 
 // 动作权限：只读动作不产生写入，建议动作只提示下一步，写入动作会改变会话状态。
@@ -157,9 +161,10 @@ type ToolSpec struct {
 
 // ToolEnv 是一次工具执行可用的上下文。工具只读这个上下文，不直接改会话或数据库。
 type ToolEnv struct {
-	Input      AgentInput
-	Candidates []string
-	Memory     *AgentMemory
+	Input          AgentInput
+	Candidates     []string
+	Memory         *AgentMemory
+	MaxResultRunes int
 }
 
 // AgentTool 是统一注册的只读事实工具，规则轨迹与 ReAct 工具共用同一实现。
@@ -243,8 +248,114 @@ func sortedToolNames() []string {
 	return names
 }
 
+// ExecRequest 是动作执行器收到的请求：决策步骤与当前会话。
+type ExecRequest struct {
+	Session *models.Session
+	Step    AgentStep
+}
+
+// ExecResult 是动作执行结果，接口层负责把通用字段写回响应。
+type ExecResult struct {
+	Executed  bool
+	Note      string
+	Hint      *models.Hint
+	Hints     []models.Hint
+	HintState *models.HintState
+}
+
+// Executor 是动作副作用执行器。带副作用的能力通过 Executor 注册，模型只读工具不直接写库。
+type Executor interface {
+	Execute(ctx context.Context, req ExecRequest) (ExecResult, error)
+}
+
 // Engine 是决策链路的统一接口：规则、单轮、ReAct 以及后续新增的引擎都实现它。
 type Engine interface {
 	Name() string
-	Decide(in AgentInput, base AgentStep, emit func(AgentEvent)) (AgentStep, error)
+	Decide(ctx context.Context, in AgentInput, base AgentStep, emit func(AgentEvent)) (AgentStep, error)
+}
+
+// EngineFactory 根据模型客户端和配置构造一个引擎，便于按配置启用不同决策链路。
+type EngineFactory func(llm *LLMClient, cfg AgentConfig) Engine
+
+var engineRegistry = struct {
+	sync.RWMutex
+	order     []string
+	factories map[string]EngineFactory
+	labels    map[string]string
+}{factories: map[string]EngineFactory{}, labels: map[string]string{}}
+
+// RegisterEngine 注册一个决策引擎及其中文名；重复注册返回错误。
+func RegisterEngine(name, label string, factory EngineFactory) error {
+	if strings.TrimSpace(name) == "" || factory == nil {
+		return errors.New("引擎名称与构造函数不能为空")
+	}
+	if label == "" {
+		label = name
+	}
+	engineRegistry.Lock()
+	defer engineRegistry.Unlock()
+	if _, exists := engineRegistry.factories[name]; exists {
+		return fmt.Errorf("引擎 %s 已经注册", name)
+	}
+	engineRegistry.factories[name] = factory
+	engineRegistry.labels[name] = label
+	engineRegistry.order = append(engineRegistry.order, name)
+	return nil
+}
+
+func mustRegisterEngine(name, label string, factory EngineFactory) {
+	if err := RegisterEngine(name, label, factory); err != nil {
+		panic(err)
+	}
+}
+
+// EngineNames 返回按注册顺序排列的引擎名称。
+func EngineNames() []string {
+	engineRegistry.RLock()
+	defer engineRegistry.RUnlock()
+	return append([]string(nil), engineRegistry.order...)
+}
+
+// EngineLabel 返回引擎中文名，未知引擎原样返回。
+func EngineLabel(name string) string {
+	engineRegistry.RLock()
+	defer engineRegistry.RUnlock()
+	if label, ok := engineRegistry.labels[name]; ok {
+		return label
+	}
+	return name
+}
+
+func engineFactory(name string) (EngineFactory, bool) {
+	engineRegistry.RLock()
+	defer engineRegistry.RUnlock()
+	f, ok := engineRegistry.factories[name]
+	return f, ok
+}
+
+// AgentConfig 是智能体运行配置：引擎链、超时与预算。默认行为与原实现保持一致。
+type AgentConfig struct {
+	EngineOrder        []string
+	EngineTimeouts     map[string]time.Duration
+	MaxSteps           int
+	ToolResultMaxRunes int
+	HistoryLimit       int
+}
+
+// FallbackRecord 记录一次引擎链回退，供观测与评测使用。
+type FallbackRecord struct {
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Reason string `json:"reason"`
+}
+
+// DecisionResult 是一次智能体决策的完整结果与运行元数据。
+type DecisionResult struct {
+	TraceID   string
+	Step      AgentStep
+	Fallbacks []FallbackRecord
+	Usage     TokenUsage
+	PromptID  string
+	PromptVer string
+	Duration  time.Duration
 }

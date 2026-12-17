@@ -29,6 +29,8 @@ type Server struct {
 	store     *store.Store
 	llm       *services.LLMClient
 	llmModel  string
+	agent     *services.AgentRuntime
+	executors map[string]services.Executor
 	webDist   string
 	version   string
 	startedAt time.Time
@@ -40,14 +42,17 @@ func NewServer(st *store.Store, cfg Config, llm *services.LLMClient) *Server {
 	if llm != nil {
 		model = llm.Model()
 	}
-	return &Server{
+	s := &Server{
 		store:     st,
 		llm:       llm,
 		llmModel:  model,
+		agent:     services.NewAgentRuntime(llm, services.LoadAgentConfig()),
 		webDist:   cfg.WebDist,
 		version:   cfg.Version,
 		startedAt: time.Now(),
 	}
+	s.registerDefaultExecutors()
+	return s
 }
 
 // Router 组装全部路由。

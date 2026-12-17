@@ -70,16 +70,28 @@ type AgentEvent struct {
 	Message    string `json:"message,omitempty"`
 }
 
+// ReActOptions 是一次 ReAct 决策的可配置项：步数上限、工具结果预算与进度回调。
+type ReActOptions struct {
+	MaxSteps           int
+	ToolResultMaxRunes int
+	OnEvent            func(AgentEvent)
+}
+
 // DecideWithReAct 用 eino 的 ReAct 代理做一次工具调用式决策：
 // 模型先调只读工具核对事实，再从规则引擎允许的动作集合里选一个并写理由。
 // 最终动作仍要在 PermittedActions 之内，数字仍要能在材料或程序结果里找到。
 func (c *LLMClient) DecideWithReAct(ctx context.Context, in AgentInput, base AgentStep) (AgentStep, error) {
-	return c.DecideWithReActWithProgress(ctx, in, base, nil)
+	return c.DecideWithReActOptions(ctx, in, base, ReActOptions{})
 }
 
 // DecideWithReActWithProgress 与 DecideWithReAct 相同，额外把工具调用过程回调出去，
 // 让接口层能边执行边推送；onEvent 为 nil 时行为与 DecideWithReAct 一致。
 func (c *LLMClient) DecideWithReActWithProgress(ctx context.Context, in AgentInput, base AgentStep, onEvent func(AgentEvent)) (AgentStep, error) {
+	return c.DecideWithReActOptions(ctx, in, base, ReActOptions{OnEvent: onEvent})
+}
+
+// DecideWithReActOptions 支持配置最大步数与工具预算，供引擎链与评测调用。
+func (c *LLMClient) DecideWithReActOptions(ctx context.Context, in AgentInput, base AgentStep, opts ReActOptions) (AgentStep, error) {
 	if !c.Available() {
 		return base, errors.New("未配置大模型 API Key")
 	}
@@ -87,9 +99,14 @@ func (c *LLMClient) DecideWithReActWithProgress(ctx context.Context, in AgentInp
 	if len(candidates) <= 1 {
 		return base, errors.New("当前状态只有一种合规动作")
 	}
+	onEvent := opts.OnEvent
+	maxSteps := opts.MaxSteps
+	if maxSteps <= 0 {
+		maxSteps = reactMaxSteps
+	}
 
 	started := time.Now()
-	tools, trace := reactTools(in, candidates, onEvent)
+	tools, trace := reactToolsWithBudget(in, candidates, onEvent, opts.ToolResultMaxRunes)
 	cm, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{
 		BaseURL:   c.cfg.BaseURL,
 		APIKey:    c.cfg.APIKey,
@@ -103,7 +120,7 @@ func (c *LLMClient) DecideWithReActWithProgress(ctx context.Context, in AgentInp
 	ag, err := react.NewAgent(ctx, &react.AgentConfig{
 		ToolCallingModel: cm,
 		ToolsConfig:      compose.ToolsNodeConfig{Tools: tools},
-		MaxStep:          reactMaxSteps,
+		MaxStep:          maxSteps,
 	})
 	if err != nil {
 		return base, fmt.Errorf("构建 ReAct 代理失败：%w", err)
@@ -119,13 +136,11 @@ func (c *LLMClient) DecideWithReActWithProgress(ctx context.Context, in AgentInp
 	if err != nil {
 		return base, fmt.Errorf("ReAct 代理执行失败：%w", err)
 	}
-	step, err := parseReActDecision(out.Content, in, base, candidates)
+	step, err := applyLLMDecisionText(out.Content, in, base, candidates, AgentEngineReAct, time.Since(started))
 	if err != nil {
 		return base, err
 	}
 	step.ModelTools = *trace
-	step.Engine = AgentEngineReAct
-	step.DurationMs = time.Since(started).Milliseconds()
 	return step, nil
 }
 
@@ -140,10 +155,15 @@ func maxTokensPtr(n int) *int {
 // reactTools 从统一工具注册表构造 ReAct 工具，并把每次调用记录成可展示的工具轨迹。
 // onEvent 非空时，工具的开始与结束也会实时回调出去。
 func reactTools(in AgentInput, candidates []string, onEvent func(AgentEvent)) ([]tool.BaseTool, *[]AgentToolCall) {
+	return reactToolsWithBudget(in, candidates, onEvent, 0)
+}
+
+func reactToolsWithBudget(in AgentInput, candidates []string, onEvent func(AgentEvent), maxResultRunes int) ([]tool.BaseTool, *[]AgentToolCall) {
 	trace := &[]AgentToolCall{}
 	mem := BuildAgentMemory(in.History)
 	attachSimilarCases(mem, in.Diagnosis, in.History)
 	env := newToolEnv(in, candidates, mem)
+	env.MaxResultRunes = maxResultRunes
 	registered := AllTools()
 	tools := make([]tool.BaseTool, 0, len(registered))
 	for _, inner := range registered {
@@ -173,50 +193,4 @@ func reactUserPrompt(in AgentInput, base AgentStep, candidates []string) string 
 	return fmt.Sprintf("任务类型：%s\n学习状态：%s\n主要问题：%s\n尚未解决的知识点：%s\n可选动作：%s\n请核对后给出决定。",
 		content.TaskTypeLabel(taskType), in.Status, in.Diagnosis.MainIssue,
 		strings.Join(points, "、"), strings.Join(candidates, "、"))
-}
-
-// parseReActDecision 校验模型输出：动作必须在允许集合里，理由不能编造数字。
-func parseReActDecision(raw string, in AgentInput, base AgentStep, candidates []string) (AgentStep, error) {
-	var parsed struct {
-		Action string `json:"action"`
-		Reason string `json:"reason"`
-	}
-	if err := json.Unmarshal([]byte(extractJSONObject(raw)), &parsed); err != nil {
-		return base, fmt.Errorf("ReAct 决策不是有效 JSON：%w", err)
-	}
-	action := strings.TrimSpace(parsed.Action)
-	allowed := false
-	for _, c := range candidates {
-		if c == action {
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
-		return base, fmt.Errorf("ReAct 选择了不在允许集合里的动作「%s」", action)
-	}
-	reason := strings.TrimSpace(parsed.Reason)
-	if reason == "" {
-		return base, errors.New("ReAct 没有给出理由")
-	}
-	if bad, _ := ungroundedNumber(reason, agentAllowedNumbers(in)); bad != "" {
-		return base, fmt.Errorf("ReAct 理由引入了未提供的数值「%s」", bad)
-	}
-	step := base
-	step.Action = action
-	step.ActionLabel = agentActionLabel(action)
-	step.Title = agentActionTitle(action)
-	step.Reason = reason
-	step.DecidedBy = AgentDecidedByLLM
-	if action == AgentGiveHint {
-		level := in.HintState.NextLevel
-		if level < 1 {
-			level = 1
-		}
-		step.SuggestHintLevel = min(level, 3)
-		step.CanAct = true
-	} else {
-		step.SuggestHintLevel = 0
-	}
-	return step, nil
 }
