@@ -16,6 +16,7 @@ help:
 	@echo "make check-web    # 仅前端：单元测试 + vue-tsc --noEmit + vite build"
 	@echo "make smoke        # 界面冒烟：用真实浏览器点击一遍核心流程（需先启动服务，另需 Bun ≥1.4）"
 	@echo "make eval         # 重跑预置案例评测矩阵并重生 docs/EVALUATION.md"
+	@echo "make agent-eval   # 智能体多状态决策评测矩阵（未配置大模型时仅跑规则引擎），输出 docs/AGENT_EVAL.md"
 	@echo "make run          # 单端口演示：构建前端后由后端托管，访问 http://127.0.0.1:8080"
 	@echo "make dev          # 开发模式：后端 8080 + Vite 5173（两个前台进程，建议分终端运行）"
 	@echo "make docker-up    # 用 Docker Compose 启动（自动构建前后端）"
@@ -59,7 +60,7 @@ smoke:
 eval:
 	cd $(SERVER_DIR) && ZXQ_WRITE_EVAL=1 go test ./internal/api -run TestDemoCaseEvaluationMatrix -count=1
 
-# 智能体三条决策链路对比（需要配置大模型），输出 docs/AGENT_EVAL.md
+# 智能体多状态决策评测矩阵（配置大模型时对比引擎链，未配置时仅规则引擎），输出 docs/AGENT_EVAL.md
 agent-eval:
 	cd $(SERVER_DIR) && go run ./cmd/agent-eval
 

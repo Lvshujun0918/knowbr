@@ -125,7 +125,7 @@ try {
   const coverage = await js(
     `JSON.stringify([...document.querySelectorAll('.hero__fact')].map((n) => n.innerText.replace(/\\s+/g, ' ').trim()))`,
   );
-  check("覆盖范围数字来自服务端", coverage.includes('7') && coverage.includes('16') && coverage.includes('10'), coverage);
+  check("覆盖范围数字来自服务端", coverage.includes('11') && coverage.includes('24') && coverage.includes('14'), coverage);
 
   // 2. 体验演示案例 → 提交页
   check("点击「体验演示案例」", await clickText("体验演示案例"));
