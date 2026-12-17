@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -238,16 +237,6 @@ func AllTools() []AgentTool {
 	return out
 }
 
-// sortedToolNames 返回排序后的工具名，用于稳定输出与测试断言。
-func sortedToolNames() []string {
-	names := make([]string, 0, len(AllToolSpecs()))
-	for _, spec := range AllToolSpecs() {
-		names = append(names, spec.Name)
-	}
-	sort.Strings(names)
-	return names
-}
-
 // ExecRequest 是动作执行器收到的请求：决策步骤与当前会话。
 type ExecRequest struct {
 	Session *models.Session
@@ -266,6 +255,22 @@ type ExecResult struct {
 // Executor 是动作副作用执行器。带副作用的能力通过 Executor 注册，模型只读工具不直接写库。
 type Executor interface {
 	Execute(ctx context.Context, req ExecRequest) (ExecResult, error)
+}
+
+// TokenUsage 记录一次或一组模型调用的 token 用量。
+type TokenUsage struct {
+	PromptTokens     int `json:"promptTokens"`
+	CompletionTokens int `json:"completionTokens"`
+	TotalTokens      int `json:"totalTokens"`
+}
+
+// Add 返回两组用量之和。
+func (u TokenUsage) Add(o TokenUsage) TokenUsage {
+	return TokenUsage{
+		PromptTokens:     u.PromptTokens + o.PromptTokens,
+		CompletionTokens: u.CompletionTokens + o.CompletionTokens,
+		TotalTokens:      u.TotalTokens + o.TotalTokens,
+	}
 }
 
 // Engine 是决策链路的统一接口：规则、单轮、ReAct 以及后续新增的引擎都实现它。

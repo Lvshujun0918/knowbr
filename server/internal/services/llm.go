@@ -133,6 +133,11 @@ type chatResponse struct {
 	Choices []struct {
 		Message chatMessage `json:"message"`
 	} `json:"choices"`
+	Usage *struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+		TotalTokens      int `json:"total_tokens"`
+	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -174,8 +179,9 @@ func (c *LLMClient) Chat(ctx context.Context, system, user, sessionID string) (s
 	}
 	var lastErr error
 	for attempt := 0; ; attempt++ {
-		content, retryable, err := c.chatOnce(ctx, body, sessionID)
+		content, usage, retryable, err := c.chatOnce(ctx, body, sessionID)
 		if err == nil {
+			c.recordUsage(ctx, usage)
 			return content, nil
 		}
 		lastErr = err
@@ -190,59 +196,56 @@ func (c *LLMClient) Chat(ctx context.Context, system, user, sessionID string) (s
 	}
 }
 
-// chatOnce 发一次请求，并告诉调用方这次失败是否值得重试。
-func (c *LLMClient) chatOnce(ctx context.Context, body []byte, sessionID string) (string, bool, error) {
+// chatOnce 发一次请求，返回正文与 token 用量，并告诉调用方这次失败是否值得重试。
+func (c *LLMClient) chatOnce(ctx context.Context, body []byte, sessionID string) (string, TokenUsage, bool, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.cfg.BaseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return "", false, err
+		return "", TokenUsage{}, false, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
-	ua := c.cfg.UserAgent
-	if strings.TrimSpace(ua) == "" {
-		ua = defaultUserAgent
-	}
-	req.Header.Set("User-Agent", ua)
-	for name, value := range c.cfg.ExtraHeaders {
-		value = strings.ReplaceAll(value, sessionPlaceholder, sessionID)
-		if strings.TrimSpace(value) == "" {
-			continue
-		}
-		req.Header.Set(name, value)
-	}
+	c.applyRequestHeaders(req, sessionID)
 	resp, err := c.httpc.Do(req)
 	if err != nil {
 		// 超时由调用方设定的上限决定，不重试：重试只会把等待时间叠成数倍。
 		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-			return "", false, fmt.Errorf("调用大模型接口超时：%w", err)
+			return "", TokenUsage{}, false, fmt.Errorf("调用大模型接口超时：%w", err)
 		}
-		return "", true, fmt.Errorf("调用大模型接口失败：%w", err)
+		return "", TokenUsage{}, true, fmt.Errorf("调用大模型接口失败：%w", err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return "", false, err
+		return "", TokenUsage{}, false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", retryableStatus(resp.StatusCode), fmt.Errorf("大模型接口返回状态码 %d：%s", resp.StatusCode, truncate(string(raw), 200))
+		return "", TokenUsage{}, retryableStatus(resp.StatusCode), fmt.Errorf("大模型接口返回状态码 %d：%s", resp.StatusCode, truncate(string(raw), 200))
 	}
 	var parsed chatResponse
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "", false, fmt.Errorf("大模型返回内容不是有效 JSON：%w", err)
+		return "", TokenUsage{}, false, fmt.Errorf("大模型返回内容不是有效 JSON：%w", err)
 	}
 	if parsed.Error != nil {
-		return "", false, errors.New("大模型接口报错：" + parsed.Error.Message)
+		return "", TokenUsage{}, false, errors.New("大模型接口报错：" + parsed.Error.Message)
 	}
 	if len(parsed.Choices) == 0 {
-		return "", false, errors.New("大模型没有返回任何内容")
+		return "", TokenUsage{}, false, errors.New("大模型没有返回任何内容")
 	}
 	content := strings.TrimSpace(parsed.Choices[0].Message.Content)
 	if content == "" {
-		return "", false, errors.New("大模型返回了空内容：推理过程可能占满输出上限，可调大 ZXQ_LLM_MAX_TOKENS 后重试")
+		return "", TokenUsage{}, false, errors.New("大模型返回了空内容：推理过程可能占满输出上限，可调大 ZXQ_LLM_MAX_TOKENS 后重试")
 	}
-	return content, false, nil
+	var usage TokenUsage
+	if parsed.Usage != nil {
+		usage = TokenUsage{
+			PromptTokens: parsed.Usage.PromptTokens, CompletionTokens: parsed.Usage.CompletionTokens,
+			TotalTokens: parsed.Usage.TotalTokens,
+		}
+		if usage.TotalTokens == 0 {
+			usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
+		}
+	}
+	return content, usage, false, nil
 }
 
 // EnhanceDiagnosis 使用大模型润色诊断的自然语言部分。

@@ -32,6 +32,12 @@ const (
 	AgentEngineReAct      = "eino-react"
 )
 
+// 提示版本常量在能力注册完善前先统一放在这里，trace 会记录它们。
+const (
+	singleShotPromptID      = "decision.single_shot"
+	singleShotPromptVersion = "v1"
+)
+
 // 决策来源标记。
 const (
 	AgentDecidedByRule = "rule"
@@ -576,7 +582,8 @@ func (c *LLMClient) DecideWithLLM(ctx context.Context, in AgentInput, base Agent
 		"提示已连续多轮没有进展时可以把教师介入列入候选；不得引入未提供的数字；只输出 JSON。" +
 		fmt.Sprintf("理由不超过 %d 字。", agentReasonMaxRunes)
 
-	raw, err := c.Chat(ctx, system, facts.String(), "")
+	ctx = withCallMeta(ctx, "agent.single_shot", singleShotPromptID, singleShotPromptVersion)
+	raw, err := c.Chat(ctx, system, facts.String(), in.SessionID)
 	if err != nil {
 		return base, err
 	}

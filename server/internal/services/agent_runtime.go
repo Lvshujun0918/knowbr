@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"errors"
 	"log"
 	"os"
 	"strconv"
@@ -224,10 +223,22 @@ func (r *AgentRuntime) Decide(ctx context.Context, in AgentInput, emit func(Agen
 	traceID := uuid.NewString()
 	base.TraceID = traceID
 	result := DecisionResult{TraceID: traceID, Step: base}
-
-	if r == nil || r.llm == nil || !r.llm.Available() {
+	collector := NewUsageCollector()
+	ctx = WithUsageCollector(ctx, collector)
+	finish := func() DecisionResult {
+		result.Usage = collector.Total()
+		for _, rec := range collector.Records() {
+			if rec.PromptID != "" {
+				result.PromptID = rec.PromptID
+				result.PromptVer = rec.PromptVersion
+			}
+		}
 		result.Duration = time.Since(started)
 		return result
+	}
+
+	if r == nil || r.llm == nil || !r.llm.Available() {
+		return finish()
 	}
 
 	order := r.cfg.EngineOrder
@@ -249,8 +260,7 @@ func (r *AgentRuntime) Decide(ctx context.Context, in AgentInput, emit func(Agen
 				step.DurationMs = time.Since(started).Milliseconds()
 			}
 			result.Step = step
-			result.Duration = time.Since(started)
-			return result
+			return finish()
 		}
 		next := nextEngineName(order, i, r.engines)
 		if next == "" {
@@ -268,8 +278,7 @@ func (r *AgentRuntime) Decide(ctx context.Context, in AgentInput, emit func(Agen
 	base.DurationMs = 0
 	base.TraceID = traceID
 	result.Step = base
-	result.Duration = time.Since(started)
-	return result
+	return finish()
 }
 
 func nextEngineName(order []string, current int, engines map[string]Engine) string {
@@ -298,5 +307,3 @@ func ValidateEngineOrder(order []string) []string {
 	}
 	return unknown
 }
-
-var errNoEngine = errors.New("没有可用的决策引擎")

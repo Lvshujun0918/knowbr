@@ -8,17 +8,25 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cloudwego/eino-ext/components/model/openai"
+	"github.com/cloudwego/eino/callbacks"
+	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/compose"
+	"github.com/cloudwego/eino/flow/agent"
 	"github.com/cloudwego/eino/flow/agent/react"
 	"github.com/cloudwego/eino/schema"
+	einoTemplate "github.com/cloudwego/eino/utils/callbacks"
 
 	"knowbr/server/internal/content"
 )
 
 // reactMaxSteps 限制 ReAct 循环步数：一次决策最多两轮工具调用加一次收尾。
 const reactMaxSteps = 5
+
+const (
+	reactPromptID      = "decision.react"
+	reactPromptVersion = "v1"
+)
 
 // reactTool 把统一注册的只读工具适配成 eino 工具：只把事实返回给模型，不写库、不改状态。
 type reactTool struct {
@@ -107,13 +115,7 @@ func (c *LLMClient) DecideWithReActOptions(ctx context.Context, in AgentInput, b
 
 	started := time.Now()
 	tools, trace := reactToolsWithBudget(in, candidates, onEvent, opts.ToolResultMaxRunes)
-	cm, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{
-		BaseURL:   c.cfg.BaseURL,
-		APIKey:    c.cfg.APIKey,
-		Model:     c.cfg.Model,
-		Timeout:   c.cfg.Timeout,
-		MaxTokens: maxTokensPtr(c.cfg.MaxTokens),
-	})
+	cm, err := c.newToolCallingModel(ctx, in.SessionID)
 	if err != nil {
 		return base, fmt.Errorf("创建工具调用模型失败：%w", err)
 	}
@@ -129,10 +131,32 @@ func (c *LLMClient) DecideWithReActOptions(ctx context.Context, in AgentInput, b
 	if onEvent != nil {
 		onEvent(AgentEvent{Type: "thinking", Message: "模型正在安排要核对的信息"})
 	}
+	generateOpts := make([]agent.AgentOption, 0, 1)
+	if collector := UsageCollectorFromContext(ctx); collector != nil {
+		handler := &einoTemplate.ModelCallbackHandler{
+			OnEnd: func(_ context.Context, _ *callbacks.RunInfo, output *model.CallbackOutput) context.Context {
+				if output == nil {
+					return ctx
+				}
+				usage := usageFromModel(output.TokenUsage)
+				if usage.TotalTokens == 0 && output.Message != nil && output.Message.ResponseMeta != nil {
+					usage = usageFromEino(output.Message.ResponseMeta.Usage)
+				}
+				if usage.TotalTokens > 0 || usage.PromptTokens > 0 || usage.CompletionTokens > 0 {
+					collector.Record(CallUsage{
+						Capability: "agent.react", Model: c.cfg.Model,
+						PromptID: reactPromptID, PromptVersion: reactPromptVersion, Usage: usage,
+					})
+				}
+				return ctx
+			},
+		}
+		generateOpts = append(generateOpts, agent.WithComposeOptions(compose.WithCallbacks(react.BuildAgentCallback(handler, nil))))
+	}
 	out, err := ag.Generate(ctx, []*schema.Message{
 		schema.SystemMessage(reactSystemPrompt()),
-		schema.UserMessage(reactUserPrompt(in, base, candidates)),
-	})
+		schema.UserMessage(reactUserPrompt(in, candidates)),
+	}, generateOpts...)
 	if err != nil {
 		return base, fmt.Errorf("ReAct 代理执行失败：%w", err)
 	}
@@ -154,10 +178,6 @@ func maxTokensPtr(n int) *int {
 
 // reactTools 从统一工具注册表构造 ReAct 工具，并把每次调用记录成可展示的工具轨迹。
 // onEvent 非空时，工具的开始与结束也会实时回调出去。
-func reactTools(in AgentInput, candidates []string, onEvent func(AgentEvent)) ([]tool.BaseTool, *[]AgentToolCall) {
-	return reactToolsWithBudget(in, candidates, onEvent, 0)
-}
-
 func reactToolsWithBudget(in AgentInput, candidates []string, onEvent func(AgentEvent), maxResultRunes int) ([]tool.BaseTool, *[]AgentToolCall) {
 	trace := &[]AgentToolCall{}
 	mem := BuildAgentMemory(in.History)
@@ -180,7 +200,7 @@ func reactSystemPrompt() string {
 		"核对完成后只输出 JSON：{\"action\":\"动作代码\",\"reason\":\"一句理由\"}。"
 }
 
-func reactUserPrompt(in AgentInput, base AgentStep, candidates []string) string {
+func reactUserPrompt(in AgentInput, candidates []string) string {
 	taskType := in.TaskType
 	if taskType == "" {
 		taskType = in.Diagnosis.TaskType

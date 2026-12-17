@@ -5,22 +5,6 @@ import (
 	"sync"
 )
 
-// TokenUsage 记录一次或一组模型调用的 token 用量。
-type TokenUsage struct {
-	PromptTokens     int `json:"promptTokens"`
-	CompletionTokens int `json:"completionTokens"`
-	TotalTokens      int `json:"totalTokens"`
-}
-
-// Add 返回两组用量之和。
-func (u TokenUsage) Add(o TokenUsage) TokenUsage {
-	return TokenUsage{
-		PromptTokens:     u.PromptTokens + o.PromptTokens,
-		CompletionTokens: u.CompletionTokens + o.CompletionTokens,
-		TotalTokens:      u.TotalTokens + o.TotalTokens,
-	}
-}
-
 // CallUsage 是一次模型调用的观测记录，包含能力名与提示版本，便于回放和排查。
 type CallUsage struct {
 	Capability    string     `json:"capability,omitempty"`
