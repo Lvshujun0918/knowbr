@@ -34,6 +34,10 @@ var demoCaseExpectations = []caseExpectation{
 	{"case-regression", content.TaskRegression, "E11", []string{"interpretation", "metric_selection", "design", "boundary"}, "REG"},
 	{"case-clustering", content.TaskClustering, "E14", []string{"interpretation", "boundary"}, "CLU"},
 	{"case-leakage", content.TaskDataPipeline, "E15", []string{"design", "boundary"}, "DP"},
+	{"case-eval-leak", content.TaskEvaluation, "E17", []string{"design", "boundary"}, "EVAL"},
+	{"case-overfit", content.TaskOptimization, "E19", []string{"interpretation", "boundary"}, "OPT"},
+	{"case-pca", content.TaskDimReduction, "E22", []string{"interpretation", "boundary", "design"}, "DIM"},
+	{"case-sequence-mask", content.TaskSequence, "E24", []string{"design", "concept", "interpretation"}, "SEQ"},
 }
 
 // evalRow 是报告中的一行。
@@ -175,7 +179,7 @@ func renderEvaluation(rows []evalRow) string {
 	b.WriteString("## 汇总结论\n\n")
 	b.WriteString(fmt.Sprintf("- 预置案例：**%d** 个，全部通过任务类型、主误区、问题类型、提示跨任务隔离与迁移题族检查。\n", len(rows)))
 	b.WriteString("- 提示跨任务隔离：三级提示与迁移题中不得出现其它任务类型的关键概念（如训练稳定性任务不得出现“混淆矩阵/召回率”）。\n")
-	b.WriteString("- 迁移题族：题目必须来自与当前任务类型一致的题族（CLS/ARC/TRN/ENV/REG/CLU/DP）。\n\n")
+	b.WriteString("- 迁移题族：题目必须来自与当前任务类型一致的题族（CLS/ARC/TRN/ENV/REG/CLU/DP/EVAL/OPT/DIM/SEQ）。\n\n")
 
 	b.WriteString("## 逐案例结果\n\n")
 	b.WriteString("| 案例 | 任务类型 | 主误区 | 问题类型 | 三级提示 | 迁移题族 | 迁移题编号 | 满分 |\n")

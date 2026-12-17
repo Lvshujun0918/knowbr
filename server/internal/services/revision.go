@@ -222,6 +222,102 @@ var dataPipelineEvidenceGroups = []evidenceGroup{
 	},
 }
 
+// evaluationEvidenceGroups 适用于评估协议与交叉验证任务。
+var evaluationEvidenceGroups = []evidenceGroup{
+	{
+		Name:          "数据划分与验证方式",
+		Words:         []string{"训练集", "验证集", "测试集", "交叉验证", "划分", "留出", "k折", "k 折"},
+		MissingAdvice: "还没有说明训练集、验证集、测试集如何划分，或是否使用交叉验证",
+	},
+	{
+		Name:          "测试集不参与模型选择",
+		Words:         []string{"调参", "模型选择", "选模型", "反复", "测试集只", "最后", "泄漏", "评估协议"},
+		MissingAdvice: "还没有说明测试集是否参与了调参或模型选择，以及如何把它留到最后",
+	},
+	{
+		Name:          "重复评估的波动",
+		Words:         []string{"均值", "标准差", "波动", "随机种子", "重复", "多次", "方差", "区间"},
+		MissingAdvice: "还没有报告重复划分或交叉验证下的平均值与波动",
+	},
+	{
+		Name:          "基线对照",
+		Words:         []string{"基线", "baseline", "对照", "多数类", "简单模型", "比较"},
+		MissingAdvice: "还没有与简单基线在同一评估协议下对照",
+	},
+}
+
+// optimizationEvidenceGroups 适用于过拟合与泛化任务。
+var optimizationEvidenceGroups = []evidenceGroup{
+	{
+		Name:          "训练集与验证集差距",
+		Words:         []string{"训练集", "验证集", "差距", "过拟合", "泛化", "验证损失", "训练损失"},
+		MissingAdvice: "还没有同时给出训练集与验证集的指标并分析差距",
+	},
+	{
+		Name:          "正则化或早停方案",
+		Words:         []string{"正则化", "l2", "L2", "权重衰减", "dropout", "Dropout", "早停", "数据增强"},
+		MissingAdvice: "还没有提出正则化、Dropout、早停或数据增强等约束过拟合的方案",
+	},
+	{
+		Name:          "容量与数据规模匹配",
+		Words:         []string{"容量", "层数", "参数量", "数据量", "样本", "欠拟合"},
+		MissingAdvice: "还没有讨论模型容量与训练数据规模是否匹配",
+	},
+	{
+		Name:          "单变量对照实验",
+		Words:         []string{"只改变", "一次只改", "单变量", "固定其它", "对照", "每次", "比较", "记录"},
+		MissingAdvice: "还没有给出每次只改一个因素并在验证集上前后比较的实验方案",
+	},
+}
+
+// dimReductionEvidenceGroups 适用于降维与特征提取任务。
+var dimReductionEvidenceGroups = []evidenceGroup{
+	{
+		Name:          "特征标准化与量纲",
+		Words:         []string{"标准化", "归一化", "z-score", "scale", "量纲"},
+		MissingAdvice: "还没有说明 PCA 前是否做了特征标准化",
+	},
+	{
+		Name:          "主成分与方差含义",
+		Words:         []string{"pca", "PCA", "主成分", "方差解释率", "解释方差", "累计"},
+		MissingAdvice: "还没有解释主成分或方差解释率代表什么、不代表什么",
+	},
+	{
+		Name:          "可视化边界",
+		Words:         []string{"t-sne", "T-SNE", "tsne", "umap", "可视化", "局部", "全局", "距离", "扭曲", "perplexity"},
+		MissingAdvice: "还没有区分 t-SNE/UMAP 可视化与定量结论的边界",
+	},
+	{
+		Name:          "下游验证与维数选择",
+		Words:         []string{"下游", "验证集", "测试集", "维数", "维度", "指标", "评估", "比较"},
+		MissingAdvice: "还没有用下游任务在验证集上比较不同维数或评估降维效果",
+	},
+}
+
+// sequenceEvidenceGroups 适用于序列与文本建模任务。
+var sequenceEvidenceGroups = []evidenceGroup{
+	{
+		Name:          "padding 与 mask",
+		Words:         []string{"padding", "pad", "补齐", "填充", "mask", "掩码", "排除", "忽略"},
+		MissingAdvice: "还没有说明 padding 位置如何用 mask 排除",
+	},
+	{
+		Name:          "序列级与词元级口径",
+		Words:         []string{"序列级", "词元", "token", "长度", "分母", "准确率", "损失", "口径"},
+		MissingAdvice: "还没有说明损失或指标是按序列级还是词元级计算、分母是什么",
+	},
+	{
+		Name:          "注意力与因果边界",
+		Words:         []string{"注意力", "attention", "权重", "因果", "相关", "干预", "替换", "删除", "消融"},
+		MissingAdvice: "还没有说明注意力权重不是因果效应，或缺少干预实验设计",
+	},
+	{
+		Name:          "长度分布与截断",
+		Words:         []string{"长度", "分布", "截断", "maxlen", "batch", "验证集", "测试集"},
+		MissingAdvice: "还没有检查序列长度分布与截断策略对结果的影响",
+	},
+}
+
 // genericEvidenceGroups 用于任务类型不明确的情况：只考查结论与证据的对应关系。
 var genericEvidenceGroups = []evidenceGroup{
 	{
@@ -251,6 +347,14 @@ func EvidenceGroupsFor(taskType string) []evidenceGroup {
 		return clusteringEvidenceGroups
 	case content.TaskDataPipeline:
 		return dataPipelineEvidenceGroups
+	case content.TaskEvaluation:
+		return evaluationEvidenceGroups
+	case content.TaskOptimization:
+		return optimizationEvidenceGroups
+	case content.TaskDimReduction:
+		return dimReductionEvidenceGroups
+	case content.TaskSequence:
+		return sequenceEvidenceGroups
 	case content.TaskGeneric:
 		return genericEvidenceGroups
 	default:

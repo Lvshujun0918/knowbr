@@ -19,6 +19,10 @@ func TestDetectTaskTypeForDemoCases(t *testing.T) {
 		"case-regression":      content.TaskRegression,
 		"case-clustering":      content.TaskClustering,
 		"case-leakage":         content.TaskDataPipeline,
+		"case-eval-leak":       content.TaskEvaluation,
+		"case-overfit":         content.TaskOptimization,
+		"case-pca":             content.TaskDimReduction,
+		"case-sequence-mask":   content.TaskSequence,
 	}
 	for _, c := range content.DemoCases {
 		t.Run(c.ID, func(t *testing.T) {

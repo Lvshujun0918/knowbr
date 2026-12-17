@@ -356,6 +356,10 @@ func TestAllDemoCasesProduceUsableDiagnosis(t *testing.T) {
 		"case-regression":      "E11",
 		"case-clustering":      "E14",
 		"case-leakage":         "E15",
+		"case-eval-leak":       "E17",
+		"case-overfit":         "E19",
+		"case-pca":             "E22",
+		"case-sequence-mask":   "E24",
 	}
 	for _, c := range content.DemoCases {
 		t.Run(c.ID, func(t *testing.T) {

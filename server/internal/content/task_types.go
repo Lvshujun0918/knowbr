@@ -3,14 +3,18 @@ package content
 // 任务类型：每次诊断、提示与迁移题生成前必须先确定当前实验属于哪一类任务，
 // 生成内容不得越出该类型的知识范围（需求文档 2.2 / 2.9 / 3.4）。
 const (
-	TaskCodeEnv        = "code_environment"       // 环境与代码排障
-	TaskTraining       = "training_stability"     // 训练稳定性（损失、梯度、学习率）
-	TaskArchitecture   = "model_architecture"     // 模型结构与容量
-	TaskClassification = "classification_metrics" // 分类指标与类别不平衡
-	TaskRegression     = "regression_metrics"     // 回归任务与误差指标
-	TaskClustering     = "clustering_metrics"     // 聚类任务与簇质量评估
-	TaskDataPipeline   = "data_preparation"      // 数据预处理与数据泄漏
-	TaskGeneric        = "generic"                // 未识别到明确任务类型
+	TaskCodeEnv        = "code_environment"            // 环境与代码排障
+	TaskTraining       = "training_stability"          // 训练稳定性（损失、梯度、学习率）
+	TaskArchitecture   = "model_architecture"          // 模型结构与容量
+	TaskClassification = "classification_metrics"      // 分类指标与类别不平衡
+	TaskRegression     = "regression_metrics"          // 回归任务与误差指标
+	TaskClustering     = "clustering_metrics"          // 聚类任务与簇质量评估
+	TaskDataPipeline   = "data_preparation"            // 数据预处理与数据泄漏
+	TaskEvaluation     = "evaluation_protocol"         // 评估协议与交叉验证
+	TaskOptimization   = "optimization_generalization" // 过拟合、正则化与泛化
+	TaskDimReduction   = "dimensionality_reduction"    // 降维与特征提取
+	TaskSequence       = "sequence_modeling"           // 序列与文本建模
+	TaskGeneric        = "generic"                     // 未识别到明确任务类型
 )
 
 // EvidenceSpec 描述一项材料在当前任务中的必要性。
@@ -196,6 +200,86 @@ var TaskTypes = []TaskType{
 		CompletenessNote: "预处理任务的核心证据是预处理与划分的先后顺序、特征清单与评估流程；不要求混淆矩阵、逐类指标或聚类/回归专用指标。",
 	},
 	{
+		Code:  TaskEvaluation,
+		Label: "评估协议与交叉验证",
+		FocusKnowledge: []string{
+			"训练集、验证集与测试集的职责",
+			"测试集不参与调参（评估协议）",
+			"交叉验证的用途与结果波动",
+			"数据划分与基线对照",
+		},
+		Evidence: []EvidenceSpec{
+			{Name: "学生自己的实验解释", Required: true, Impact: "没有学生自己的判断就无法诊断其理解情况。"},
+			{Name: "数据划分与验证方式说明", Required: true, Impact: "不知道数据如何划分、是否使用验证集或交叉验证，无法判断评估结果是否可信。"},
+			{Name: "评估结果（训练/验证/测试或交叉验证）", Required: true, Impact: "没有评估结果时无法判断模型是否真正泛化。"},
+			{Name: "调参过程与模型选择依据", Required: false, Optional: "有调参过程说明时才能判断测试集是否参与了模型选择。"},
+			{Name: "简单基线结果", Required: false, Optional: "有基线对照时才能说明当前模型是否真的带来提升。"},
+		},
+		OffTopic:         []string{"梯度裁剪与训练稳定性", "轮廓系数与簇数选择", "主成分方差解释率", "注意力权重与序列长度", "逐类召回率与混淆矩阵"},
+		NextLearning:     []string{"说明训练集、验证集、测试集各自负责什么", "用验证集或交叉验证完成调参，把测试集留到最后只用一次"},
+		CompletenessNote: "评估协议任务的核心证据是数据划分与验证方式、以及对应的评估结果；不要求逐类混淆矩阵。",
+	},
+	{
+		Code:  TaskOptimization,
+		Label: "过拟合与泛化（正则化）",
+		FocusKnowledge: []string{
+			"训练集与验证集表现的差异",
+			"过拟合与欠拟合的判断",
+			"正则化、Dropout 与早停的作用",
+			"模型容量与数据规模的匹配",
+		},
+		Evidence: []EvidenceSpec{
+			{Name: "学生自己的实验解释", Required: true, Impact: "没有学生自己的判断就无法诊断其理解情况。"},
+			{Name: "训练集与验证集表现对比", Required: true, Impact: "没有验证集结果时无法区分拟合能力与泛化能力。"},
+			{Name: "模型复杂度或正则化设置", Required: true, Impact: "不知道模型规模、训练轮数或正则化设置，无法判断过拟合来自哪里。"},
+			{Name: "数据规模与增强方式", Required: false, Optional: "有数据规模或增强说明时可以讨论数据对泛化的影响。"},
+			{Name: "优化器与学习率设置", Required: false, Optional: "有优化设置时可以进一步解释收敛与泛化的关系。"},
+		},
+		OffTopic:         []string{"混淆矩阵与逐类召回率", "轮廓系数与簇数选择", "主成分方差解释率", "注意力权重与序列长度", "数据泄漏与预处理顺序"},
+		NextLearning:     []string{"同时报告训练集与验证集的指标并解释差距", "每次只改变一个正则化或容量因素，在验证集上比较效果"},
+		CompletenessNote: "过拟合与泛化任务的核心证据是训练/验证表现对比和模型复杂度或正则化设置，不要求混淆矩阵。",
+	},
+	{
+		Code:  TaskDimReduction,
+		Label: "降维与特征提取",
+		FocusKnowledge: []string{
+			"PCA 的方差最大化与主成分含义",
+			"特征标准化对 PCA 的影响",
+			"t-SNE / UMAP 仅用于可视化",
+			"降维维数与下游任务效果",
+		},
+		Evidence: []EvidenceSpec{
+			{Name: "学生自己的实验解释", Required: true, Impact: "没有学生自己的判断就无法诊断其理解情况。"},
+			{Name: "降维方法与维度/参数说明", Required: true, Impact: "不知道使用了什么降维方法、保留多少维或 perplexity 等参数，无法判断结果含义。"},
+			{Name: "方差解释率或下游评估结果", Required: true, Impact: "没有方差解释率或下游任务结果时无法判断降维是否保留了有用信息。"},
+			{Name: "特征标准化做法", Required: false, Optional: "有标准化说明时才能讨论量纲是否主导了主成分方向。"},
+			{Name: "可视化检查与解释", Required: false, Optional: "有可视化说明时可以讨论图形是否被误读为定量证据。"},
+		},
+		OffTopic:         []string{"混淆矩阵与逐类召回率", "轮廓系数与簇数选择", "梯度裁剪与训练稳定性", "注意力权重与序列长度", "MAE 与回归误差"},
+		NextLearning:     []string{"说明 PCA 前是否标准化以及主成分的方差含义", "区分 t-SNE 的可视化用途与定量结论的边界"},
+		CompletenessNote: "降维任务的核心证据是方法/维度说明与方差解释率或下游结果，不要求混淆矩阵。",
+	},
+	{
+		Code:  TaskSequence,
+		Label: "序列与文本建模",
+		FocusKnowledge: []string{
+			"序列补齐与 padding mask",
+			"词表、分词与未登录词",
+			"序列级与词元级评估的差异",
+			"上下文与注意力权重的作用边界",
+		},
+		Evidence: []EvidenceSpec{
+			{Name: "学生自己的实验解释", Required: true, Impact: "没有学生自己的判断就无法诊断其理解情况。"},
+			{Name: "序列输入与补齐/padding 处理说明", Required: true, Impact: "不知道序列如何补齐、是否使用 mask，无法判断损失与指标是否被填充位置污染。"},
+			{Name: "序列任务评估结果（含 mask 或长度说明）", Required: true, Impact: "没有评估结果与计算口径时无法判断模型表现是否可信。"},
+			{Name: "词表与分词方式", Required: false, Optional: "有词表与分词说明时可以讨论未登录词与表示粒度。"},
+			{Name: "数据划分与同源样本检查", Required: false, Optional: "有划分说明时可以讨论同一来源的片段是否同时进入训练与测试。"},
+		},
+		OffTopic:         []string{"混淆矩阵与逐类召回率", "轮廓系数与簇数选择", "主成分方差解释率", "梯度裁剪与训练稳定性", "MAE 与回归误差"},
+		NextLearning:     []string{"在损失与指标计算中正确使用 padding mask", "区分注意力权重与因果解释，并报告序列级评估口径"},
+		CompletenessNote: "序列建模任务的核心证据是输入/补齐处理与评估口径，不要求混淆矩阵。",
+	},
+	{
 		Code:  TaskGeneric,
 		Label: "未识别到明确任务类型",
 		FocusKnowledge: []string{
@@ -250,6 +334,10 @@ var forbiddenByTask = map[string][]string{
 	TaskRegression:     {"混淆矩阵", "召回率", "轮廓系数", "数据泄漏"},
 	TaskClustering:     {"混淆矩阵", "召回率", "精确率", "留出验证集", "MAE"},
 	TaskDataPipeline:   {"混淆矩阵", "召回率", "轮廓系数", "MAE"},
+	TaskEvaluation:     {"梯度裁剪", "轮廓系数", "主成分", "注意力权重", "MAE"},
+	TaskOptimization:   {"混淆矩阵", "轮廓系数", "主成分", "注意力权重", "梯度裁剪"},
+	TaskDimReduction:   {"混淆矩阵", "轮廓系数", "梯度裁剪", "注意力权重", "MAE"},
+	TaskSequence:       {"混淆矩阵", "轮廓系数", "主成分", "梯度裁剪", "MAE"},
 }
 
 // ForbiddenConcepts 返回与给定任务类型无关的其它任务概念，供生成后检查是否越界。

@@ -292,6 +292,110 @@ print("test AUC:", roc_auc_score(y_test, model.predict_proba(X_test)[:, 1]))`,
 			Question:                  "这样做出来的 AUC，能代表模型上线后的真实效果吗？",
 		},
 	},
+	{
+		ID:          "case-eval-leak",
+		Name:        "案例十一：在测试集上反复调参（评估协议，模拟数据）",
+		Description: "学生在测试集上比较多种模型并反复调参，然后把最高测试分数当作泛化性能；没有验证集与交叉验证。用于演示训练集/验证集/测试集的职责与评估协议。",
+		DataNotice:  DemoDataNotice,
+		ExpectedFocus: []string{
+			"测试集不参与调参或模型选择",
+			"用验证集或交叉验证完成选择，测试集只做最终评估",
+			"多次划分报告均值与波动，并与基线对照",
+		},
+		Submission: DemoSubmission{
+			ExperimentTitle:    "图像分类模型评估协议实验",
+			ExperimentGoal:     "选择最佳图像分类模型，并判断模型能否上线。",
+			DatasetDescription: "图像分类数据集 10000 张，已按 8000/2000 划分为训练集与测试集（模拟数据）。",
+			ModelName:          "三种候选网络结构与学习率组合",
+			CodeSnippet: `for cfg in configs:
+    model = build(cfg).fit(X_train, y_train)
+    score = model.score(X_test, y_test)   # 在测试集上反复比较与调参
+    best = max(best, (score, cfg))`,
+			ExecutionLog: `cfg1 test_acc=0.78
+cfg2 test_acc=0.84
+cfg3 test_acc=0.91
+（以上为人工构造的模拟教学数据，不是真实训练结果）`,
+			MetricsText:               "测试集准确率最高 0.91；无验证集，未做交叉验证，无基线。",
+			StudentInitialExplanation: "我不断根据测试集准确率调参，最后测试集准确率从 0.78 提升到 0.91，说明模型泛化能力很强，可以直接上线。",
+			Question:                  "这样选出来的测试集分数能代表上线后的效果吗？",
+		},
+	},
+	{
+		ID:          "case-overfit",
+		Name:        "案例十二：训练集高分掩盖过拟合（过拟合与泛化，模拟数据）",
+		Description: "五层全连接网络在 500 条训练样本上达到训练集准确率 99%、验证集准确率 73%，验证损失后期上升，学生只看训练集高分就认为模型很好。用于演示过拟合判断与正则化/早停。",
+		DataNotice:  DemoDataNotice,
+		ExpectedFocus: []string{
+			"训练集与验证集的差距说明过拟合",
+			"正则化、Dropout 与早停可以约束过拟合",
+			"每次只改一个因素并在验证集上做对照",
+		},
+		Submission: DemoSubmission{
+			ExperimentTitle:    "过拟合与正则化实验",
+			ExperimentGoal:     "判断模型是否过拟合，并选择合适正则化方案。",
+			DatasetDescription: "手写数字训练集 500 条、验证集 200 条、测试集 200 条（模拟数据）。",
+			ModelName:          "五层全连接网络，未使用权重衰减、Dropout 或早停",
+			CodeSnippet: `model = MLP(hidden=[512, 512, 256]).fit(X_train, y_train, epochs=120)
+print(model.score(X_train, y_train), model.score(X_val, y_val))`,
+			ExecutionLog: `train_acc=0.99 val_acc=0.73
+train_loss=0.01 val_loss=0.89
+（以上为人工构造的模拟教学数据，不是真实训练结果）`,
+			MetricsText:               "训练集准确率 99%，验证集准确率 73%，验证损失在后期上升；未使用正则化与早停。",
+			StudentInitialExplanation: "训练集准确率已经达到 99%，模型效果很好，不需要再看验证集了。",
+			Question:                  "训练集这么高，验证集却只有 73%，问题出在哪里？",
+		},
+	},
+	{
+		ID:          "case-pca",
+		Name:        "案例十三：PCA 方差解释率 95% 就说明效果不变（降维与特征提取，模拟数据）",
+		Description: "学生对 64 维像素特征未标准化直接 PCA，保留 8 维、累计方差解释率 95%，据此认为信息没有丢失、模型效果一定不变，没有在验证集上比较不同维数。用于演示 PCA 的标准化、方差解释率含义与下游验证。",
+		DataNotice:  DemoDataNotice,
+		ExpectedFocus: []string{
+			"PCA 前需要标准化，避免大量纲特征主导主成分",
+			"方差解释率只描述总方差占比，不保证任务信息保留",
+			"降维维数要由下游验证集效果决定",
+		},
+		Submission: DemoSubmission{
+			ExperimentTitle:    "PCA 降维与特征提取实验",
+			ExperimentGoal:     "对 64 维特征降维，并判断降维后模型是否仍可用。",
+			DatasetDescription: "手写数字像素特征 64 维，训练集 800 条、验证集 200 条（模拟数据）。",
+			ModelName:          "PCA + 逻辑回归",
+			CodeSnippet: `pca = PCA(n_components=8).fit(X)   # 对全部 64 维像素直接 PCA，未标准化
+X_pca = pca.transform(X)
+print(pca.explained_variance_ratio_.sum())`,
+			ExecutionLog: `explained_variance=0.95
+（以上为人工构造的模拟教学数据，不是真实训练结果）`,
+			MetricsText:               "保留 8 维，累计方差解释率 95%；未标准化，未在验证集上比较其它维数。",
+			StudentInitialExplanation: "我做了 PCA，累计方差解释率达到 95%，说明原始信息基本没有丢失，所以降维后的模型效果一定和原来一样好。",
+			Question:                  "只看方差解释率，能不能说明降维后模型效果不变？",
+		},
+	},
+	{
+		ID:          "case-sequence-mask",
+		Name:        "案例十四：序列 padding 未 mask 导致指标失真（序列与文本建模，模拟数据）",
+		Description: "Transformer 文本分类把所有评论补齐到 128 词，短评只有少量真实词；代码在全部位置计算损失与准确率，没有用 mask 排除 padding，不同 batch 的填充比例不同导致结果差异很大。用于演示 padding mask 与序列评估口径。",
+		DataNotice:  DemoDataNotice,
+		ExpectedFocus: []string{
+			"padding 位置不是真实词元，必须在损失与指标中用 mask 排除",
+			"区分序列级与词元级评估口径并报告长度影响",
+			"检查长度分布与截断策略对结果的影响",
+		},
+		Submission: DemoSubmission{
+			ExperimentTitle:    "Transformer 文本分类与 padding 处理实验",
+			ExperimentGoal:     "完成影评情感二分类，并正确计算损失与评估指标。",
+			DatasetDescription: "影评数据 3000 条，评论长度从 5 到 200 词不等（模拟数据）。",
+			ModelName:          "Transformer 文本分类模型，最大序列长度 128",
+			CodeSnippet: `batch = tokenizer(texts, padding="max_length", max_length=128, return_tensors="pt")
+logits = model(**batch).logits
+loss = cross_entropy(logits.view(-1, 2), labels.view(-1))  # 未对 padding 位置做 mask
+acc = (logits.argmax(-1) == labels).float().mean()`,
+			ExecutionLog: `loss=0.41 accuracy=0.62
+（以上为人工构造的模拟教学数据，不是真实训练结果）`,
+			MetricsText:               "统一补齐到 128，padding 位置与真实词元一起计算损失和准确率；不同 batch 的填充比例不同。",
+			StudentInitialExplanation: "训练时我把短句补齐到同一长度，计算损失时把 padding 位置也一起算进去，这样模型能利用的信息更多，效果更好。",
+			Question:                  "把补齐位置一起算进损失和准确率，结果可信吗？",
+		},
+	},
 }
 
 // DemoCaseByID 按编号查找演示案例。

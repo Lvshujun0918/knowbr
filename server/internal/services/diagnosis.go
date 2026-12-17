@@ -249,7 +249,7 @@ func Diagnose(in DiagnoseInput) Diagnosis {
 			diag.Reasoning = diag.Contradiction.Detail + " " + diag.Reasoning
 		}
 	} else {
-		diag.Reasoning = genericReasoning(in, diag.Contradiction)
+		diag.Reasoning = genericReasoning(in, taskType, diag.Contradiction)
 	}
 	diag.MasteryStatus = judgeMasteryFromClaims(claims)
 	if diag.Contradiction.Detected {
@@ -313,12 +313,52 @@ func CheckCompleteness(in DiagnoseInput, taskType string) Completeness {
 	if !c.HaveRunEvidence {
 		c.Limitations = append(c.Limitations, "未提供运行日志或代码片段，系统没有运行你的代码，也不对你的代码质量作判断。")
 	}
-	// 材料是否“必需”按当前任务类型判断：训练稳定性任务不需要混淆矩阵与分类指标。
+	// 材料是否“必需”按当前任务类型判断：不同任务关注的证据不同。
 	switch taskType {
 	case content.TaskTraining:
 		c.Sufficient = c.HaveExplanation && c.HaveRunEvidence
 	case content.TaskArchitecture:
 		c.Sufficient = c.HaveExplanation && (c.HaveTaskGoal || c.HaveDistribution) && (c.HaveRunEvidence || c.HavePerClassMetrics)
+	case content.TaskEvaluation:
+		c.Sufficient = c.HaveExplanation &&
+			evidencePresent("数据划分与验证方式说明", in) &&
+			evidencePresent("评估结果（训练/验证/测试或交叉验证）", in)
+		if !evidencePresent("数据划分与验证方式说明", in) {
+			c.Missing = appendMissingOnce(c.Missing, "数据划分与验证方式说明")
+		}
+		if !evidencePresent("评估结果（训练/验证/测试或交叉验证）", in) {
+			c.Missing = appendMissingOnce(c.Missing, "评估结果（训练/验证/测试或交叉验证）")
+		}
+	case content.TaskOptimization:
+		c.Sufficient = c.HaveExplanation &&
+			evidencePresent("训练集与验证集表现对比", in) &&
+			evidencePresent("模型复杂度或正则化设置", in)
+		if !evidencePresent("训练集与验证集表现对比", in) {
+			c.Missing = appendMissingOnce(c.Missing, "训练集与验证集表现对比")
+		}
+		if !evidencePresent("模型复杂度或正则化设置", in) {
+			c.Missing = appendMissingOnce(c.Missing, "模型复杂度或正则化设置")
+		}
+	case content.TaskDimReduction:
+		c.Sufficient = c.HaveExplanation &&
+			evidencePresent("降维方法与维度/参数说明", in) &&
+			evidencePresent("方差解释率或下游评估结果", in)
+		if !evidencePresent("降维方法与维度/参数说明", in) {
+			c.Missing = appendMissingOnce(c.Missing, "降维方法与维度/参数说明")
+		}
+		if !evidencePresent("方差解释率或下游评估结果", in) {
+			c.Missing = appendMissingOnce(c.Missing, "方差解释率或下游评估结果")
+		}
+	case content.TaskSequence:
+		c.Sufficient = c.HaveExplanation &&
+			evidencePresent("序列输入与补齐/padding 处理说明", in) &&
+			evidencePresent("序列任务评估结果（含 mask 或长度说明）", in)
+		if !evidencePresent("序列输入与补齐/padding 处理说明", in) {
+			c.Missing = appendMissingOnce(c.Missing, "序列输入与补齐/padding 处理说明")
+		}
+		if !evidencePresent("序列任务评估结果（含 mask 或长度说明）", in) {
+			c.Missing = appendMissingOnce(c.Missing, "序列任务评估结果（含 mask 或长度说明）")
+		}
 	default:
 		// 能讨论结果解释的前提：有解释，且有矩阵，或者既有数据分布又有任务背景/运行证据。
 		// 只有一句准确率、连数据分布都没有时，仍然判定为证据不足（需求文档测试 2）。
@@ -330,6 +370,15 @@ func CheckCompleteness(in DiagnoseInput, taskType string) Completeness {
 	return c
 }
 
+func appendMissingOnce(list []string, name string) []string {
+	for _, x := range list {
+		if x == name {
+			return list
+		}
+	}
+	return append(list, name)
+}
+
 func insufficientMainIssue(in DiagnoseInput, c Completeness, taskType string) string {
 	if !c.HaveExplanation {
 		return "缺少你自己的实验解释，暂时无法判断你的理解情况。"
@@ -339,6 +388,14 @@ func insufficientMainIssue(in DiagnoseInput, c Completeness, taskType string) st
 		return "本任务的必需证据还没到位：没有逐轮训练日志或实验设置，无法判断损失与梯度是否异常、异常从哪一轮开始。"
 	case content.TaskArchitecture:
 		return "本任务的必需证据还没到位：只有单一结果，没有两个模型的结构说明，也没有训练集与测试集上的表现，无法比较结构差异带来的影响。"
+	case content.TaskEvaluation:
+		return "本任务的必需证据还没到位：缺少数据划分与验证方式说明，或缺少评估结果，无法判断评估协议是否可信。"
+	case content.TaskOptimization:
+		return "本任务的必需证据还没到位：缺少训练集与验证集表现对比，或缺少模型复杂度/正则化设置，无法判断是否过拟合。"
+	case content.TaskDimReduction:
+		return "本任务的必需证据还没到位：缺少降维方法与维数说明，或缺少方差解释率/下游评估结果，无法判断降维是否合适。"
+	case content.TaskSequence:
+		return "本任务的必需证据还没到位：缺少序列补齐与 padding 处理说明，或缺少含 mask/长度口径的评估结果。"
 	}
 	metrics := strings.TrimSpace(in.MetricsText)
 	if metrics == "" {
@@ -354,6 +411,14 @@ func insufficientReasoning(in DiagnoseInput, c Completeness, taskType string) st
 		return "本任务需要的是训练过程中的证据（逐轮损失、梯度范数等），不需要混淆矩阵或分类指标。现有材料不足以判断训练是否真正异常，也不能确定异常的原因，因此不做任何根因结论。"
 	case content.TaskArchitecture:
 		return "本任务需要的是结构说明与训练/测试集上的对照结果。现有材料缺少必要证据，因此不能判断准确率差异是否来自结构差异，也不把分类别指标当作本任务的缺口。"
+	case content.TaskEvaluation:
+		return "评估协议任务需要知道数据如何划分、使用验证集还是交叉验证，以及最终的评估结果。缺少这些证据时无法判断分数是否被测试集调参或单次划分波动影响。"
+	case content.TaskOptimization:
+		return "过拟合与泛化任务需要同时看到训练集与验证集的表现，以及模型复杂度或正则化设置。缺少这些证据时不能判断模型是在拟合不足还是过拟合。"
+	case content.TaskDimReduction:
+		return "降维任务需要知道使用了什么降维方法、保留多少维或什么参数，以及方差解释率或下游评估结果。缺少这些证据时不能判断降维是否保留了任务相关信息。"
+	case content.TaskSequence:
+		return "序列建模任务需要知道序列如何补齐、是否使用 padding mask，以及损失和指标的计算口径。缺少这些证据时无法判断结果是否被填充位置污染。"
 	}
 	return "现有材料缺少判断模型是否可用的关键证据：只有整体结果，没有类别分布、任务目标或按类别的指标。整体准确率在不平衡数据上具有误导性，因此在信息补齐之前不能对模型好坏作结论。"
 }
@@ -365,6 +430,14 @@ func insufficientNextStep(c Completeness, taskType string) string {
 		steps = []string{"请补充：1) 逐轮训练日志（至少包含损失与梯度范数等数值）；2) 本次实验的任务目标与模型/数据的基本设置。"}
 	case content.TaskArchitecture:
 		steps = []string{"请补充：1) 两个待比较模型的具体结构；2) 它们在训练集与测试集上的结果。"}
+	case content.TaskEvaluation:
+		steps = []string{"请补充：1) 训练集/验证集/测试集如何划分，是否使用交叉验证；2) 模型选择过程与最终评估结果。"}
+	case content.TaskOptimization:
+		steps = []string{"请补充：1) 训练集与验证集的指标对比；2) 模型复杂度、训练轮数及正则化/早停设置。"}
+	case content.TaskDimReduction:
+		steps = []string{"请补充：1) 降维方法、是否标准化与保留维数；2) 方差解释率或下游验证集上的评估结果。"}
+	case content.TaskSequence:
+		steps = []string{"请补充：1) 序列补齐方式与是否使用 padding mask；2) 按序列级/词元级口径计算的评估结果与长度分布。"}
 	default:
 		steps = []string{"请补充：1) 各类别的样本数量（或类别分布）；2) 本次实验的任务目标（更怕漏报还是更怕误报）；3) 混淆矩阵或按类别的召回率/精确率。"}
 	}
@@ -503,6 +576,22 @@ func buildMainIssue(in DiagnoseInput, taskType string, primary *content.Archetyp
 			return "先用全部数据估计标准化与填充参数、再划分训练集与测试集，测试集信息因此进入了训练过程（数据泄漏）。"
 		case "E16":
 			return "把目标变量或只在结果发生之后才能观测到的信息当作特征，导致离线指标虚高。"
+		case "E17":
+			return "在测试集上反复调参或用最高测试分数评估模型，测试集已经参与模型选择，结果会偏乐观。"
+		case "E18":
+			return "只依据一次留出划分的分数就断言模型稳定，没有检查划分方式与随机种子带来的波动。"
+		case "E19":
+			return "只看训练集高分评价模型，忽略了验证集明显更低所反映的过拟合。"
+		case "E20":
+			return "把增加层数或训练轮数当作泛化必然提升，没有在验证集上做单变量对照。"
+		case "E21":
+			return "用 t-SNE/UMAP 可视化图上的分离程度推断真实类别距离或分类效果，把可视化当成了定量证据。"
+		case "E22":
+			return "把累计方差解释率当作任务信息未丢失或模型效果不变的保证，忽略了标准化与下游验证。"
+		case "E23":
+			return "把注意力权重直接当作预测的因果原因，混淆了注意力与因果证据。"
+		case "E24":
+			return "把 padding 位置一起算进损失或准确率，评估口径被填充位置污染。"
 		}
 		return ensureSentenceEnd(primary.Name)
 	}
@@ -526,15 +615,33 @@ func buildMainIssue(in DiagnoseInput, taskType string, primary *content.Archetyp
 		return "解释已引用训练过程，但还没有把日志中的事实、推断与未知信息分开，也没有提出可区分的检查方案。"
 	case content.TaskArchitecture:
 		return "解释已涉及模型表现，但还没有把结构差异、容量与训练/测试集表现对应起来。"
+	case content.TaskEvaluation:
+		return "解释已涉及评估结果，但还没有说明数据划分、模型选择与最终评估是否分开。"
+	case content.TaskOptimization:
+		return "解释已涉及模型表现，但还没有用训练集与验证集的对比判断过拟合与泛化。"
+	case content.TaskDimReduction:
+		return "解释已涉及降维，但还没有说明标准化、方差解释率的含义与下游验证结果。"
+	case content.TaskSequence:
+		return "解释已涉及序列处理，但还没有说明 padding mask、评估口径与注意力的边界。"
 	}
 	return "解释停留在过程描述，缺少可核查的结果证据与判断依据。"
 }
 
-func genericReasoning(in DiagnoseInput, contra Contradiction) string {
+func genericReasoning(in DiagnoseInput, taskType string, contra Contradiction) string {
 	if contra.Detected {
 		return contra.Detail
 	}
-	base := "诊断依据为你提交的文字解释与（若提供的）混淆矩阵计算结果，未引用任何你未提供的信息。"
+	base := "诊断依据为你提交的文字解释与（若提供的）程序计算结果，未引用任何你未提供的信息。"
+	switch taskType {
+	case content.TaskEvaluation:
+		return base + "请重点核对数据划分、验证方式与评估结果是否支持当前结论。"
+	case content.TaskOptimization:
+		return base + "请同时比较训练集与验证集表现，并说明模型复杂度或正则化设置。"
+	case content.TaskDimReduction:
+		return base + "请核对降维方法、是否标准化、保留维数以及下游验证结果。"
+	case content.TaskSequence:
+		return base + "请核对 padding/mask 处理与损失、指标的计算口径。"
+	}
 	if in.Metrics != nil {
 		return base + fmt.Sprintf("本次矩阵总样本 %.0f 个、正确分类 %.0f 个，整体准确率 %.0f%%；判断模型是否可用还需要按类别查看召回率与错误去向。",
 			in.Metrics.Total, in.Metrics.Correct, in.Metrics.Accuracy*100)
@@ -614,6 +721,14 @@ func buildNextStep(in DiagnoseInput, taskType string, primary *content.Archetype
 		return "请从日志中分别写出：已经发生的事实、你的推断、以及仍然未知的信息，并给出一个能把这些原因区分开的检查方案。"
 	case content.TaskArchitecture:
 		return "请说明两个模型在结构上的具体差异，并列出你会记录哪些对照数据来判断性能差异的来源。"
+	case content.TaskEvaluation:
+		return "请说明训练集/验证集/测试集的分工与调参过程，并报告重复评估的均值或波动。"
+	case content.TaskOptimization:
+		return "请同时报告训练集与验证集指标，设计一个只改变单一因素的对照实验来验证改进。"
+	case content.TaskDimReduction:
+		return "请说明是否标准化、保留维数的依据，并用下游验证集结果验证降维效果。"
+	case content.TaskSequence:
+		return "请说明 padding mask、损失与指标的计算口径，并检查长度分布与截断的影响。"
 	}
 	if in.Metrics != nil {
 		return "请挑一个召回率最低的类别，说明它被误判成了哪个类别，以及这种误判在实际任务中意味着什么。"

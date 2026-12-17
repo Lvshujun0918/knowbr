@@ -188,6 +188,38 @@ func init() {
 			EvalDemoIDs: []string{"case-leakage"},
 		},
 		{
+			Code: content.TaskEvaluation, Label: "评估协议与交叉验证",
+			Signals: []string{
+				"评估协议", "交叉验证", "验证集", "测试集", "留出法", "k折", "k 折", "划分",
+				"调参", "测试集准确率", "单次划分", "模型选择", "基线", "随机种子", "n折",
+			},
+			EvalDemoIDs: []string{"case-eval-leak"},
+		},
+		{
+			Code: content.TaskOptimization, Label: "过拟合与泛化（正则化）",
+			Signals: []string{
+				"过拟合", "欠拟合", "正则化", "权重衰减", "dropout", "早停", "泛化",
+				"模型容量", "训练轮数", "数据增强", "训练集与验证集", "验证损失", "层数",
+			},
+			EvalDemoIDs: []string{"case-overfit"},
+		},
+		{
+			Code: content.TaskDimReduction, Label: "降维与特征提取",
+			Signals: []string{
+				"降维", "pca", "主成分", "t-sne", "tsne", "umap", "方差解释率", "解释方差",
+				"特征提取", "散点图", "perplexity",
+			},
+			EvalDemoIDs: []string{"case-pca"},
+		},
+		{
+			Code: content.TaskSequence, Label: "序列与文本建模",
+			Signals: []string{
+				"序列", "文本分类", "注意力", "attention", "padding", "补齐", "mask",
+				"词表", "分词", "transformer", "lstm", "rnn", "token", "词元",
+			},
+			EvalDemoIDs: []string{"case-sequence-mask"},
+		},
+		{
 			Code: content.TaskGeneric, Label: "未识别到明确任务类型",
 			EvalDemoIDs: []string{},
 		},

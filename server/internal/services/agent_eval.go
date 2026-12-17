@@ -131,6 +131,10 @@ func BuildAgentEvalFixtures() []AgentEvalFixture {
 	addDemo("case-regression", "regression", "回归误差指标", "回归任务、已诊断", nil)
 	addDemo("case-clustering", "clustering", "聚类质量评估", "聚类任务、已诊断", nil)
 	addDemo("case-leakage", "pipeline", "数据预处理与泄漏", "预处理任务、已诊断", nil)
+	addDemo("case-eval-leak", "evaluation", "评估协议与交叉验证", "评估任务、已诊断", nil)
+	addDemo("case-overfit", "optimization", "过拟合与泛化", "泛化任务、已诊断", nil)
+	addDemo("case-pca", "dimred", "降维与特征提取", "降维任务、已诊断", nil)
+	addDemo("case-sequence-mask", "sequence", "序列与文本建模", "序列任务、已诊断", nil)
 	addDemo("case-imbalance", "transfer-pending", "迁移题待作答", "迁移阶段、未作答", func(in *AgentInput) {
 		in.Status = models.StatusTransfer
 		in.HasTransfer = true

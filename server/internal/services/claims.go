@@ -555,6 +555,189 @@ var claimRules = []claimRule{
 		EvidenceBoundary: "尚未说明填充值是用哪一部分数据估计的，也未比较处理前后的分布变化。",
 		NextQuestion:     "请说明填充参数是在训练集上估计的，并比较处理前后的特征分布与指标。",
 	},
+	// ---------- 评估协议与交叉验证 ----------
+	{
+		Code:           "EV-MASTERED",
+		TaskTypes:      []string{content.TaskEvaluation},
+		KnowledgePoint: "测试集不参与调参（评估协议）",
+		Groups: []content.KeywordGroup{
+			{"验证集", "交叉验证"},
+			{"调参", "选择模型", "选模型", "模型选择"},
+			{"测试集"},
+			{"最后", "一次", "最终", "复核"},
+		},
+		Status:           ClaimMastered,
+		Judgment:         "正确区分了验证集/交叉验证与测试集的职责。",
+		Reason:           "用验证集或交叉验证完成调参与模型选择、把测试集留到最后只评估一次，符合评估协议。",
+		EvidenceBoundary: "这一判断只针对评估协议；评估指标是否合适仍需结合具体任务。",
+		NextQuestion:     "请补充说明你报告的指标是否包含波动或置信区间。",
+	},
+	{
+		Code:           "EV-TEST-LEAK",
+		TaskTypes:      []string{content.TaskEvaluation},
+		KnowledgePoint: "测试集不参与调参（评估协议）",
+		Groups: []content.KeywordGroup{
+			{"测试集"},
+			{"反复", "调参", "根据测试集", "按测试结果", "不断调整", "挑模型", "根据测试集准确率"},
+		},
+		Exclude:          []string{"验证集调参", "验证集或交叉验证", "测试集只在最后", "测试集只做", "最后评估一次", "没有用测试集", "未使用测试集"},
+		Status:           ClaimError,
+		Judgment:         "测试集参与了调参或模型选择，报告的分数会偏乐观。",
+		Reason:           "测试集一旦根据其结果反复调整模型，就已经参与了模型选择，不能再代表未见数据上的泛化性能。",
+		EvidenceBoundary: "现有材料只能说明评估流程存在问题，不能证明模型本身没有效果。",
+		NextQuestion:     "请说明调参和最终评估分别使用了哪一份数据。",
+	},
+	{
+		Code:           "EV-SINGLE-SPLIT",
+		TaskTypes:      []string{content.TaskEvaluation},
+		KnowledgePoint: "交叉验证的用途与结果波动",
+		Groups: []content.KeywordGroup{
+			{"只做了一次", "只划分了一次", "单次划分", "一次训练集", "某一次", "只跑了一次", "一次留出"},
+			{"稳定", "可靠", "一定", "必然", "泛化", "任何数据", "所有数据"},
+		},
+		Exclude:          []string{"交叉验证", "多次划分", "不同随机种子"},
+		Status:           ClaimError,
+		Judgment:         "用单次划分的结果断言模型稳定，缺少对划分波动的检查。",
+		Reason:           "单次留出划分受随机种子与划分方式影响，不能据此断言模型稳定或泛化一定好。",
+		EvidenceBoundary: "当前只评估了单次划分下的结果，稳定性仍需重复实验验证。",
+		NextQuestion:     "请给出多次重复划分或 K 折交叉验证下的平均值与波动。",
+	},
+	// ---------- 过拟合与泛化 ----------
+	{
+		Code:           "OPT-EARLY-STOP",
+		TaskTypes:      []string{content.TaskOptimization},
+		KnowledgePoint: "正则化、Dropout 与早停的作用",
+		Groups: []content.KeywordGroup{
+			{"正则化", "权重衰减", "dropout", "Dropout", "早停", "数据增强"},
+			{"过拟合", "验证集", "泛化", "约束", "早停", "停止"},
+		},
+		Exclude:          []string{"不需要正则化", "不用正则化"},
+		Status:           ClaimMastered,
+		Judgment:         "提出了约束过拟合的可行方案。",
+		Reason:           "正则化、Dropout、早停或数据增强都可以限制模型对训练集的记忆，需要在验证集上确认效果。",
+		EvidenceBoundary: "方案是否有效仍需以验证集对照实验为准。",
+		NextQuestion:     "请说明你准备如何固定其它设置、只改变一个因素来验证方案。",
+	},
+	{
+		Code:           "OPT-TRAIN-ONLY",
+		TaskTypes:      []string{content.TaskOptimization},
+		KnowledgePoint: "训练集与验证集表现的差异",
+		Groups: []content.KeywordGroup{
+			{"训练集", "训练准确率", "训练误差"},
+			{"很高", "很好", "99%", "100%", "已经达到", "效果不错", "不需要再看验证集", "不用看验证集"},
+		},
+		Exclude:          []string{"验证集", "泛化"},
+		Status:           ClaimError,
+		Judgment:         "只看训练集表现判断模型好坏，忽略了泛化能力。",
+		Reason:           "训练集只能衡量对已见样本的拟合，不能代表模型在未见数据上的表现；训练高、验证低通常是过拟合信号。",
+		EvidenceBoundary: "需要同时看验证集或测试集的指标才能讨论泛化。",
+		NextQuestion:     "请补充验证集指标以及它与训练集指标的差距。",
+	},
+	{
+		Code:           "OPT-CAPACITY",
+		TaskTypes:      []string{content.TaskOptimization},
+		KnowledgePoint: "模型容量与数据规模的匹配",
+		Groups: []content.KeywordGroup{
+			{"增加层数", "模型更大", "更复杂", "训练更久", "训练轮数", "容量不够"},
+			{"一定", "必然", "就能", "更好", "提升泛化", "就一定能"},
+		},
+		Status:           ClaimError,
+		Judgment:         "把增加容量或训练时间当作泛化提升的必然原因。",
+		Reason:           "增加层数或训练轮数既可能提升拟合，也可能加剧过拟合；泛化是否改善必须在固定验证集上做单变量对照。",
+		EvidenceBoundary: "当前没有单变量对照结果，不能断定该项改动会提升泛化。",
+		NextQuestion:     "请设计一个只改变一个因素的验证集对照实验。",
+	},
+	// ---------- 降维与特征提取 ----------
+	{
+		Code:           "DIM-SCALE",
+		TaskTypes:      []string{content.TaskDimReduction},
+		KnowledgePoint: "特征标准化对 PCA 的影响",
+		Groups: []content.KeywordGroup{
+			{"标准化", "归一化", "z-score", "scale"},
+			{"pca", "PCA", "主成分", "降维"},
+		},
+		Exclude:          []string{"未标准化", "没有标准化", "不做标准化", "不需要标准化"},
+		Status:           ClaimMastered,
+		Judgment:         "注意到了 PCA 前的特征标准化问题。",
+		Reason:           "PCA 基于方差，特征量纲不同时需要先标准化，避免大量纲特征主导主成分方向。",
+		EvidenceBoundary: "标准化只是前提，维数是否合适仍需下游验证集结果确认。",
+		NextQuestion:     "请说明标准化后你如何比较不同维数的下游任务效果。",
+	},
+	{
+		Code:           "DIM-TSNE",
+		TaskTypes:      []string{content.TaskDimReduction},
+		KnowledgePoint: "t-SNE / UMAP 仅用于可视化",
+		Groups: []content.KeywordGroup{
+			{"t-sne", "tsne", "umap", "可视化图", "散点图"},
+			{"距离", "分得很开", "分离", "一定", "证明", "说明"},
+		},
+		Exclude:          []string{"不能当作距离", "仅用于可视化", "不能作为定量", "只作探索"},
+		Status:           ClaimError,
+		Judgment:         "把可视化降维图上的簇间距离当作真实距离或定量证据。",
+		Reason:           "t-SNE/UMAP 主要保留局部邻近关系并扭曲全局距离，图上的分离受参数与随机种子影响，不能当定量结论。",
+		EvidenceBoundary: "图形只能作为探索线索，定量结论需要下游任务在独立数据上的评估。",
+		NextQuestion:     "请给出一个不依赖图形距离的定量验证方式。",
+	},
+	{
+		Code:           "DIM-VAR",
+		TaskTypes:      []string{content.TaskDimReduction},
+		KnowledgePoint: "PCA 的方差最大化与主成分含义",
+		Groups: []content.KeywordGroup{
+			{"方差解释率", "累计方差", "解释方差"},
+			{"一定", "保证", "没有丢", "效果不变", "足够", "说明"},
+		},
+		Exclude:          []string{"不代表", "不保证", "不能说明", "不能保证", "不能代表"},
+		Status:           ClaimError,
+		Judgment:         "把累计方差解释率当作任务信息未丢失或模型效果不变的保证。",
+		Reason:           "方差解释率只描述总方差占比，不区分方差来源是否与任务相关；降维效果要由下游验证集指标确认。",
+		EvidenceBoundary: "当前没有不同维数的下游对照结果，不能断言模型效果不变。",
+		NextQuestion:     "请比较不同维数在验证集上的下游任务指标。",
+	},
+	// ---------- 序列与文本建模 ----------
+	{
+		Code:           "SEQ-ATTENTION",
+		TaskTypes:      []string{content.TaskSequence},
+		KnowledgePoint: "上下文与注意力权重的作用边界",
+		Groups: []content.KeywordGroup{
+			{"注意力", "attention", "权重"},
+			{"原因", "因果", "证据", "证明", "决定", "因为"},
+		},
+		Exclude:          []string{"不是因果", "不代表", "不能证明", "不等于"},
+		Status:           ClaimError,
+		Judgment:         "把注意力权重直接当作预测的因果原因或决策证据。",
+		Reason:           "注意力权重是内部表示的混合强度，受层、头与上下文影响，不是因果效应，也不必然等于决策依据。",
+		EvidenceBoundary: "要讨论因果关系需要删除、替换等干预实验，注意力图只能作为探索线索。",
+		NextQuestion:     "请设计一个替换或删除关键词的干预实验来验证该词是否影响预测。",
+	},
+	{
+		Code:           "SEQ-PADDING",
+		TaskTypes:      []string{content.TaskSequence},
+		KnowledgePoint: "序列补齐与 padding mask",
+		Groups: []content.KeywordGroup{
+			{"padding", "补齐", "填充"},
+			{"损失", "准确率", "一起", "算进去", "没有mask", "未mask", "全部位置"},
+		},
+		Exclude:          []string{"使用 mask", "加了 mask", "排除 padding", "忽略 padding", "mask 掉", "排除padding", "忽略padding"},
+		Status:           ClaimError,
+		Judgment:         "把 padding 位置一起算进损失或指标，评估口径被填充位置污染。",
+		Reason:           "padding 不是真实词元，参与损失或准确率会放大分母、受填充比例影响，不同 batch 的结果不可比。",
+		EvidenceBoundary: "需要看到按 mask 排除 padding 后的结果才能判断模型真实表现。",
+		NextQuestion:     "请说明你的 mask 使用位置以及排除 padding 后的评估口径。",
+	},
+	{
+		Code:           "SEQ-MASK",
+		TaskTypes:      []string{content.TaskSequence},
+		KnowledgePoint: "序列补齐与 padding mask",
+		Groups: []content.KeywordGroup{
+			{"mask", "掩码", "排除", "忽略"},
+			{"padding", "pad", "补齐", "填充"},
+		},
+		Status:           ClaimMastered,
+		Judgment:         "正确提出用 mask 排除 padding。",
+		Reason:           "只在真实词元上计算损失与指标，并说明序列级/词元级口径，是序列评估的正确做法。",
+		EvidenceBoundary: "仍需检查长度分布与截断对结果的影响。",
+		NextQuestion:     "请报告长度分布以及排除 padding 后的序列级指标。",
+	},
 }
 
 var claimSentenceSplitter = regexp.MustCompile(`[。！？；\n!?;]+`)
@@ -811,6 +994,42 @@ func evidencePresent(name string, in DiagnoseInput) bool {
 		return containsAny(strings.ToLower(in.ExecutionLog), []string{"对照", "两组", "run"})
 	case strings.Contains(name, "结果数据"):
 		return strings.TrimSpace(in.MetricsText) != "" || in.Metrics != nil
+	case strings.Contains(name, "划分与验证") || strings.Contains(name, "验证方式"):
+		all := in.ExperimentGoal + in.DatasetDescription + in.MetricsText + in.ExecutionLog + in.CodeSnippet + in.Explanation + in.Question
+		return containsAny(strings.ToLower(all), []string{"验证集", "交叉验证", "划分", "留出", "k折", "k 折", "train_test_split", "cross_val"})
+	case strings.Contains(name, "评估结果"):
+		return strings.TrimSpace(in.MetricsText) != "" || strings.TrimSpace(in.ExecutionLog) != "" ||
+			containsAny(strings.ToLower(in.MetricsText+in.ExecutionLog+in.Explanation), []string{"准确率", "auc", "f1", "误差", "得分", "指标", "正确率", "loss"})
+	case strings.Contains(name, "调参过程"):
+		return containsAny(strings.ToLower(in.Explanation+in.Question+in.MetricsText+in.ExecutionLog), []string{"调参", "选择模型", "模型选择", "根据", "验证集", "测试集", "尝试"})
+	case strings.Contains(name, "基线"):
+		return containsAny(strings.ToLower(in.ExperimentGoal+in.DatasetDescription+in.MetricsText+in.Explanation), []string{"基线", "baseline", "多数类", "均值", "随机"})
+	case strings.Contains(name, "训练集与验证集"):
+		all := strings.ToLower(in.Explanation + in.Question + in.MetricsText + in.ExecutionLog + in.DatasetDescription + in.ExperimentGoal)
+		return containsAny(all, []string{"训练集", "train_acc", "训练准确率"}) && containsAny(all, []string{"验证集", "val_acc", "验证准确率", "验证损失"})
+	case strings.Contains(name, "模型复杂度或正则化"):
+		return containsAny(strings.ToLower(in.Explanation+in.CodeSnippet+in.DatasetDescription+in.MetricsText), []string{"正则化", "权重衰减", "dropout", "早停", "层数", "容量", "epoch", "训练轮数", "网络"})
+	case strings.Contains(name, "数据规模与增强"):
+		return containsAny(strings.ToLower(in.DatasetDescription+in.MetricsText+in.Explanation), []string{"样本", "数据量", "条", "增强"})
+	case strings.Contains(name, "优化器与学习率"):
+		return containsAny(strings.ToLower(in.CodeSnippet+in.Explanation+in.ExecutionLog), []string{"优化器", "学习率", "lr", "adam", "sgd"})
+	case strings.Contains(name, "降维方法"):
+		return containsAny(strings.ToLower(in.MetricsText+in.CodeSnippet+in.Explanation+in.DatasetDescription), []string{"pca", "t-sne", "tsne", "umap", "降维", "主成分", "n_components", "perplexity", "维度"})
+	case strings.Contains(name, "方差解释率或下游"):
+		return containsAny(strings.ToLower(in.MetricsText+in.ExecutionLog+in.Explanation), []string{"方差解释率", "解释方差", "累计", "准确率", "f1", "auc", "验证集", "测试集", "指标"})
+	case strings.Contains(name, "特征标准化"):
+		return containsAny(strings.ToLower(in.DatasetDescription+in.CodeSnippet+in.MetricsText+in.Explanation), []string{"标准化", "归一化", "z-score", "scale", "量纲"})
+	case strings.Contains(name, "可视化检查"):
+		return containsAny(strings.ToLower(in.Explanation+in.MetricsText+in.CodeSnippet), []string{"t-sne", "tsne", "umap", "可视化", "散点图", "perplexity"})
+	case strings.Contains(name, "序列输入") || strings.Contains(name, "padding 处理"):
+		return containsAny(strings.ToLower(in.DatasetDescription+in.CodeSnippet+in.MetricsText+in.ExecutionLog+in.Explanation), []string{"padding", "补齐", "填充", "mask", "max_length", "token"})
+	case strings.Contains(name, "序列任务评估结果"):
+		return strings.TrimSpace(in.MetricsText) != "" || strings.TrimSpace(in.ExecutionLog) != "" ||
+			containsAny(strings.ToLower(in.Explanation+in.MetricsText), []string{"准确率", "损失", "loss", "f1", "mask", "长度"})
+	case strings.Contains(name, "词表与分词"):
+		return containsAny(strings.ToLower(in.DatasetDescription+in.CodeSnippet+in.MetricsText+in.Explanation), []string{"词表", "分词", "tokenizer", "vocab", "token"})
+	case strings.Contains(name, "同源样本"):
+		return containsAny(strings.ToLower(in.DatasetDescription+in.CodeSnippet+in.MetricsText+in.Explanation), []string{"划分", "随机", "用户", "文档", "时间", "分组", "来源", "同一"})
 	default:
 		return strings.TrimSpace(in.ExecutionLog) != "" || in.Metrics != nil || strings.TrimSpace(in.MetricsText) != ""
 	}
