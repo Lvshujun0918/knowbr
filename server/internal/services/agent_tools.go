@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -9,15 +10,16 @@ import (
 
 // 内置只读工具的注册名。规则轨迹与 ReAct 共用这里的实现，新增事实只需注册一次。
 const (
-	ToolEvidence  = "evidence_check"
-	ToolMetrics   = "metrics_compute"
-	ToolProgress  = "progress_check"
-	ToolHistory   = "history_lookup"
-	ToolPermitted = "permitted_actions"
+	ToolEvidence     = "evidence_check"
+	ToolMetrics      = "metrics_compute"
+	ToolProgress     = "progress_check"
+	ToolHistory      = "history_lookup"
+	ToolMemorySearch = "memory_search"
+	ToolPermitted    = "permitted_actions"
 )
 
 // ruleToolOrder 是规则决策固定执行的工具顺序，保证工具轨迹稳定可核对。
-var ruleToolOrder = []string{ToolEvidence, ToolMetrics, ToolHistory, ToolProgress}
+var ruleToolOrder = []string{ToolEvidence, ToolMetrics, ToolHistory, ToolMemorySearch, ToolProgress}
 
 type evidenceToolImpl struct{}
 
@@ -78,6 +80,59 @@ func (historyToolImpl) Run(env ToolEnv, _ json.RawMessage) (string, error) {
 	return historyTool(mem).Result, nil
 }
 
+type memorySearchToolImpl struct{}
+
+func (memorySearchToolImpl) Spec() ToolSpec {
+	return ToolSpec{
+		Name: ToolMemorySearch, Purpose: "按当前问题检索本机历史中相近的记录",
+		Desc:       "按问题文本检索本机历史记录，返回最相近的若干条及相似度；可传 query 与 k（1-5 条，默认 3）。",
+		Permission: ActionPermissionRead,
+		Params: []ToolParam{
+			{Name: "query", Desc: "检索文本，缺省使用当前诊断的主要问题与知识点", Type: "string"},
+			{Name: "k", Desc: "返回条数，1-5，默认 3", Type: "integer"},
+		},
+	}
+}
+
+func (memorySearchToolImpl) Run(env ToolEnv, args json.RawMessage) (string, error) {
+	var req struct {
+		Query string `json:"query"`
+		K     int    `json:"k"`
+	}
+	if len(args) > 0 {
+		if err := json.Unmarshal(args, &req); err != nil {
+			return "", fmt.Errorf("参数不是有效 JSON：%w", err)
+		}
+	}
+	query := strings.TrimSpace(req.Query)
+	if query == "" {
+		query = diagnosisText(env.Input.Diagnosis)
+	}
+	if strings.TrimSpace(query) == "" {
+		return "当前没有可用于检索的诊断文本，未检索历史记录。", nil
+	}
+	k := req.K
+	if k <= 0 {
+		k = 3
+	}
+	if k > 5 {
+		k = 5
+	}
+	retriever := env.Retriever
+	if retriever == nil {
+		retriever = BigramRetriever{}
+	}
+	cases := retriever.Recall(context.Background(), query, env.Input.History, k)
+	if len(cases) == 0 {
+		return "没有检索到相似度达到阈值的历史记录。", nil
+	}
+	parts := make([]string, 0, len(cases))
+	for _, c := range cases {
+		parts = append(parts, fmt.Sprintf("《%s》（相似度 %.2f）：%s", c.Title, c.Similarity, c.MainIssue))
+	}
+	return fmt.Sprintf("检索到 %d 条相近历史记录：%s", len(cases), strings.Join(parts, "；")), nil
+}
+
 type permittedActionsToolImpl struct{}
 
 func (permittedActionsToolImpl) Spec() ToolSpec {
@@ -103,14 +158,19 @@ func init() {
 	MustRegisterTool(metricsToolImpl{})
 	MustRegisterTool(progressToolImpl{})
 	MustRegisterTool(historyToolImpl{})
+	MustRegisterTool(memorySearchToolImpl{})
 	MustRegisterTool(permittedActionsToolImpl{})
 }
 
 // newToolEnv 构造一次决策内共享只读上下文的工具环境。
 func newToolEnv(in AgentInput, candidates []string, memory *AgentMemory) ToolEnv {
+	retriever := in.Retriever
+	if retriever == nil {
+		retriever = BigramRetriever{}
+	}
 	return ToolEnv{
 		Input: in, Candidates: candidates, Memory: memory,
-		MaxResultRunes: defaultToolResultRunes,
+		Retriever: retriever, MaxResultRunes: defaultToolResultRunes,
 	}
 }
 

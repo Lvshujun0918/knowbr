@@ -163,6 +163,7 @@ type ToolEnv struct {
 	Input          AgentInput
 	Candidates     []string
 	Memory         *AgentMemory
+	Retriever      MemoryRetriever
 	MaxResultRunes int
 }
 

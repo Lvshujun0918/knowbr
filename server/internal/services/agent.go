@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -152,6 +150,7 @@ const AgentPolicyNote = "本步骤由服务端的确定性策略引擎计算得�
 // AgentInput 是决策所需的全部状态。
 type AgentInput struct {
 	SessionID         string
+	Retriever         MemoryRetriever
 	Status            string
 	TaskType          string
 	Diagnosis         Diagnosis
@@ -174,7 +173,7 @@ func DecideNextAction(in AgentInput) AgentStep {
 
 	missingRequired := requiredMissingEvidence(in.Diagnosis)
 	memory := BuildAgentMemory(in.History)
-	attachSimilarCases(memory, in.Diagnosis, in.History)
+	attachSimilarCasesWithRetriever(memory, in.Diagnosis, in)
 	tools := runRuleTools(newToolEnv(in, nil, memory))
 
 	unresolved := unresolvedClaims(in.Diagnosis)
@@ -733,56 +732,4 @@ func agentAllowedNumbers(in AgentInput) map[string]bool {
 		}
 	}
 	return allowed
-}
-
-// attachSimilarCases 用字符二元组相似度召回历史上与本轮问题相近的记录。
-// 不依赖向量服务：文本相似度就够把「同类误区」找出来，结果只作参考，界面会标注按本机记录归并。
-func attachSimilarCases(mem *AgentMemory, diag Diagnosis, history []models.Session) {
-	if mem == nil || len(history) == 0 {
-		return
-	}
-	base := diagnosisText(diag)
-	if strings.TrimSpace(base) == "" {
-		return
-	}
-	type scored struct {
-		item AgentSimilarCase
-		sim  float64
-	}
-	all := make([]scored, 0, len(history))
-	seen := map[string]bool{}
-	for _, sess := range history {
-		if sess.ID == "" || seen[sess.ID] {
-			continue
-		}
-		seen[sess.ID] = true
-		other, ok := decodeHistoryDiagnosis(sess.DiagnosisJSON)
-		if !ok {
-			continue
-		}
-		sim := content.Similarity(base, diagnosisText(other))
-		if sim < 0.3 {
-			continue
-		}
-		title := sess.ExperimentTitle
-		if strings.TrimSpace(title) == "" {
-			title = "未命名实验"
-		}
-		all = append(all, scored{item: AgentSimilarCase{
-			ID: sess.ID, Title: title, MainIssue: other.MainIssue, Similarity: math.Round(sim*100) / 100,
-		}, sim: sim})
-	}
-	sort.Slice(all, func(i, j int) bool { return all[i].sim > all[j].sim })
-	for i := 0; i < len(all) && i < 3; i++ {
-		mem.Similar = append(mem.Similar, all[i].item)
-	}
-}
-
-// diagnosisText 把诊断的主问题与知识点拼成用于相似度比较的文本。
-func diagnosisText(diag Diagnosis) string {
-	parts := []string{diag.MainIssue}
-	for _, k := range diag.Knowledge {
-		parts = append(parts, k.Name)
-	}
-	return strings.Join(parts, "；")
 }

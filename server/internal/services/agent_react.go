@@ -190,7 +190,7 @@ func maxTokensPtr(n int) *int {
 func reactToolsWithBudget(in AgentInput, candidates []string, onEvent func(AgentEvent), maxResultRunes int) ([]tool.BaseTool, *[]AgentToolCall) {
 	trace := &[]AgentToolCall{}
 	mem := BuildAgentMemory(in.History)
-	attachSimilarCases(mem, in.Diagnosis, in.History)
+	attachSimilarCasesWithRetriever(mem, in.Diagnosis, in)
 	env := newToolEnv(in, candidates, mem)
 	if maxResultRunes > 0 {
 		env.MaxResultRunes = maxResultRunes

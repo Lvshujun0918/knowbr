@@ -165,9 +165,10 @@ func init() {
 
 // AgentRuntime 是智能体决策编排器：持有引擎链、超时与预算配置，API/SSE/评测共用同一入口。
 type AgentRuntime struct {
-	llm     *LLMClient
-	cfg     AgentConfig
-	engines map[string]Engine
+	llm       *LLMClient
+	cfg       AgentConfig
+	engines   map[string]Engine
+	retriever MemoryRetriever
 }
 
 // NewAgentRuntime 根据配置与模型客户端构造运行时，未注册的引擎会被跳过并记录日志。
@@ -188,7 +189,7 @@ func NewAgentRuntime(llm *LLMClient, cfg AgentConfig) *AgentRuntime {
 	if _, ok := engines[AgentEngineRule]; !ok {
 		engines[AgentEngineRule] = ruleEngine{}
 	}
-	return &AgentRuntime{llm: llm, cfg: cfg, engines: engines}
+	return &AgentRuntime{llm: llm, cfg: cfg, engines: engines, retriever: BigramRetriever{}}
 }
 
 // NewAgentRuntimeWithEngines 供测试或外部扩展注入自定义引擎实现。
@@ -202,7 +203,7 @@ func NewAgentRuntimeWithEngines(llm *LLMClient, cfg AgentConfig, engines map[str
 	if _, ok := merged[AgentEngineRule]; !ok {
 		merged[AgentEngineRule] = ruleEngine{}
 	}
-	return &AgentRuntime{llm: llm, cfg: cfg.normalized(), engines: merged}
+	return &AgentRuntime{llm: llm, cfg: cfg.normalized(), engines: merged, retriever: BigramRetriever{}}
 }
 
 // NewRegisteredEngine 按注册名构造引擎，供评测与扩展场景单引擎对比使用。
@@ -230,6 +231,25 @@ func (r *AgentRuntime) Config() AgentConfig {
 		return AgentConfig{}.normalized()
 	}
 	return r.cfg
+}
+
+// Retriever 返回当前记忆检索器，供接口层传给 AgentInput。
+func (r *AgentRuntime) Retriever() MemoryRetriever {
+	if r == nil || r.retriever == nil {
+		return BigramRetriever{}
+	}
+	return r.retriever
+}
+
+// SetRetriever 替换记忆检索实现（例如接入 embedding 或向量库），传 nil 恢复默认实现。
+func (r *AgentRuntime) SetRetriever(retriever MemoryRetriever) {
+	if r == nil {
+		return
+	}
+	if retriever == nil {
+		retriever = BigramRetriever{}
+	}
+	r.retriever = retriever
 }
 
 // HistoryLimit 返回智能体读取本机历史的条数上限。

@@ -28,6 +28,7 @@ func (s *Server) agentInput(sess *models.Session) services.AgentInput {
 
 	return services.AgentInput{
 		SessionID:         sess.ID,
+		Retriever:         s.agent.Retriever(),
 		Status:            sess.Status,
 		TaskType:          diag.TaskType,
 		Diagnosis:         diag,
