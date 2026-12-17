@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { RouterView, RouterLink, useRoute } from 'vue-router'
-import { appState, ensureMeta } from './state'
+import { ensureMeta } from './state'
 import { theme, toggleTheme } from './lib/theme'
-import ModeBadge from './components/ModeBadge.vue'
 
 const route = useRoute()
 
@@ -57,7 +56,6 @@ onMounted(() => {
               :title="theme === 'dark' ? '切换到明亮模式' : '切换到暗色模式'"
               @click="toggleTheme"
             />
-            <ModeBadge v-if="appState.meta" :mode="appState.meta.mode" />
           </div>
         </div>
       </header>
@@ -67,7 +65,6 @@ onMounted(() => {
       <footer class="app-footer">
         <div class="app-footer__inner">
           <span>知行桥 · 《人工智能基础（A）》教学演示系统</span>
-          <span v-if="appState.meta" class="app-footer__storage">{{ appState.meta.storage.location }}</span>
         </div>
       </footer>
     </div>
