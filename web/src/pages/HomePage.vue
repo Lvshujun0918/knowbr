@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { appState, ensureDemoCases, ensureMeta, setDraft } from '../state'
-import AlertBox from '../components/AlertBox.vue'
 import ModeBadge from '../components/ModeBadge.vue'
 
 const router = useRouter()
@@ -302,24 +301,6 @@ async function tryDemo(): Promise<void> {
       </header>
       <div class="tag-row coverage-tags">
         <span v-for="t in meta.coverage.taskTypes" :key="t.code" class="tag tag--category">{{ t.label }}</span>
-      </div>
-    </section>
-
-    <section class="home-section" aria-labelledby="notes-title">
-      <header class="section-head">
-        <h2 id="notes-title" class="section-title">开始前需要知道的几件事</h2>
-        <p class="section-desc">数据来源、模拟案例与运行模式的边界都写在这里。</p>
-      </header>
-      <div class="notes-grid">
-        <ul class="notes-list">
-          <li v-for="(line, i) in meta?.honesty ?? []" :key="i">
-            <UIcon name="i-lucide-shield-check" class="list-icon" aria-hidden="true" />
-            {{ line }}
-          </li>
-        </ul>
-        <AlertBox v-if="meta" kind="info" title="数据保存">
-          {{ meta.storage.note }}
-        </AlertBox>
       </div>
     </section>
 
