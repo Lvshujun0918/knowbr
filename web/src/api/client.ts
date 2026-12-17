@@ -11,6 +11,8 @@ import type {
   MetricsComputeRequest,
   MetricsComputeResponse,
   RevisionResponse,
+  ChatResponse,
+  MaterialResponse,
   SessionListResponse,
   SessionResponse,
   Submission,
@@ -43,13 +45,10 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestRaw<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
   try {
-    res = await fetch(path, {
-      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-      ...init,
-    })
+    res = await fetch(path, init)
   } catch {
     throw new ApiError(
       'NETWORK_ERROR',
@@ -79,6 +78,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T
 }
 
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return requestRaw<T>(path, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+  })
+}
+
 export const api = {
   getMeta: () => request<MetaResponse>('/api/meta'),
 
@@ -89,6 +95,48 @@ export const api = {
 
   createSession: (submission: Submission) =>
     request<SessionResponse>('/api/sessions', { method: 'POST', body: JSON.stringify(submission) }),
+
+  // 上传报告材料（MinerU 外部解析）与两页对话流程
+  createMaterialText: (content: string, title = '') =>
+    requestRaw<MaterialResponse>('/api/materials', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, content }),
+    }),
+
+  createMaterialFile: (file: File, title = '') => {
+    const form = new FormData()
+    form.append('file', file)
+    if (title.trim() !== '') form.append('title', title.trim())
+    return requestRaw<MaterialResponse>('/api/materials', { method: 'POST', body: form })
+  },
+
+  getMaterial: (id: string) => request<MaterialResponse>(`/api/materials/${encodeURIComponent(id)}`),
+
+  createSessionFromMaterial: (materialId: string) =>
+    request<SessionResponse>(`/api/materials/${encodeURIComponent(materialId)}/sessions`, {
+      method: 'POST',
+      body: '{}',
+    }),
+
+  getChat: (sessionId: string) =>
+    request<ChatResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/chat`),
+
+  postChat: (sessionId: string, message: string) =>
+    request<ChatResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/chat`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    }),
+
+  postChatAction: (
+    sessionId: string,
+    action: 'hint' | 'revision' | 'transfer' | 'transfer_answer' | 'complete',
+    payload: { content?: string; answer?: string } = {},
+  ) =>
+    request<ChatResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/chat/action`, {
+      method: 'POST',
+      body: JSON.stringify({ action, ...payload }),
+    }),
 
   listSessions: () => request<SessionListResponse>('/api/sessions'),
 

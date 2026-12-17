@@ -23,7 +23,8 @@ onMounted(() => {
         </RouterLink>
         <nav class="app-nav" aria-label="主导航">
           <RouterLink to="/" class="app-nav__link" :class="{ 'is-active': route.path === '/' }">首页</RouterLink>
-          <RouterLink to="/submit" class="app-nav__link" :class="{ 'is-active': route.path === '/submit' }">提交材料</RouterLink>
+          <RouterLink to="/app" class="app-nav__link" :class="{ 'is-active': route.path === '/app' || route.path.startsWith('/chat/') }">上传材料</RouterLink>
+          <RouterLink to="/submit" class="app-nav__link" :class="{ 'is-active': route.path === '/submit' }">旧版填表</RouterLink>
           <RouterLink to="/records" class="app-nav__link" :class="{ 'is-active': route.path === '/records' }">学习记录</RouterLink>
           <RouterLink to="/teacher" class="app-nav__link" :class="{ 'is-active': route.path === '/teacher' }">教师视图</RouterLink>
           <RouterLink to="/help" class="app-nav__link" :class="{ 'is-active': route.path === '/help' }">使用说明</RouterLink>

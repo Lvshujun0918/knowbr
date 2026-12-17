@@ -44,7 +44,7 @@ async function tryDemo(): Promise<void> {
           {{ meta?.tagline ?? '先看学生提交的实验材料找问题，逐级给提示，再用一道新情境题看是否真的弄懂。' }}
         </p>
         <div class="hero__actions">
-          <RouterLink to="/submit" class="btn btn--primary btn--lg">开始学习诊断</RouterLink>
+          <RouterLink to="/app" class="btn btn--primary btn--lg">上传报告，开始学习诊断</RouterLink>
           <button type="button" class="btn btn--secondary btn--lg" :disabled="loadingDemo" @click="tryDemo">
             {{ loadingDemo ? '正在加载演示案例…' : '体验演示案例' }}
           </button>
@@ -83,15 +83,18 @@ async function tryDemo(): Promise<void> {
             <h2 class="card__title">本期聚焦</h2>
             <p class="hero__focus">{{ meta.focus }}</p>
           </section>
-          <section v-if="meta?.coverage" class="hero__panel-section">
-            <h2 class="card__title">已覆盖的场景</h2>
-            <div class="tag-row coverage-tags">
-              <span v-for="t in meta.coverage.taskTypes" :key="t.code" class="tag tag--category">{{ t.label }}</span>
-            </div>
-            <p class="side-note">{{ meta.coverage.note }}</p>
-          </section>
         </div>
       </aside>
+    </section>
+
+    <section v-if="meta?.coverage" class="card coverage-card" aria-labelledby="coverage-title">
+      <div class="coverage-card__head">
+        <h2 id="coverage-title" class="card__title">已覆盖的场景</h2>
+        <p class="side-note">{{ meta.coverage.note }}</p>
+      </div>
+      <div class="tag-row coverage-tags">
+        <span v-for="t in meta.coverage.taskTypes" :key="t.code" class="tag tag--category">{{ t.label }}</span>
+      </div>
     </section>
 
     <section class="card flow-card" aria-labelledby="flow-title">

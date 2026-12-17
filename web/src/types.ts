@@ -478,6 +478,80 @@ export interface Summary {
   teacherIntervention: boolean
 }
 
+/* ---------------- 报告材料与证据卡 ---------------- */
+
+export interface EvidenceItem {
+  label: string
+  value: string
+  source?: string
+}
+
+export interface EvidenceTypeRef {
+  code: string
+  label: string
+}
+
+/** 从报告里抽取的通用证据卡：通用字段 + 按需出现的专项内容。 */
+export interface EvidenceCard {
+  title: string
+  profile: string
+  profileLabel: string
+  profileSource: string
+  goal: string
+  coreClaim: string
+  method: string
+  data: string
+  keyResults: EvidenceItem[] | null
+  limitations: string[] | null
+  openQuestions: string[] | null
+  outline: string[] | null
+  evidenceTypes: EvidenceTypeRef[] | null
+  missing: string[] | null
+  numericFacts: string[] | null
+  metrics?: MatrixMetrics | null
+  classLabels?: string[] | null
+  matrixValues?: number[][] | null
+  reportChars: number
+  sourceName?: string
+  parseSource?: string
+  generatedAt: string
+}
+
+export interface Material {
+  id: string
+  createdAt: string
+  updatedAt: string
+  title: string
+  sourceName: string
+  fileType: string
+  size: number
+  status: 'parsing' | 'parsed' | 'failed' | string
+  error?: string
+  parseSource: string
+  markdown: string
+  evidence?: EvidenceCard | null
+}
+
+export interface MaterialResponse {
+  ok: boolean
+  material: Material
+}
+
+export interface ChatMessage {
+  id: number
+  createdAt: string
+  role: 'user' | 'assistant' | string
+  kind: 'text' | 'diagnosis' | 'hint' | 'revision' | 'transfer_question' | 'transfer_result' | 'summary' | string
+  content: string
+  payload?: unknown
+}
+
+export interface ChatResponse {
+  ok: boolean
+  messages: ChatMessage[]
+  session: Session
+}
+
 /* ---------------- 会话与记录 ---------------- */
 
 export interface ExperimentDTO {
@@ -505,6 +579,8 @@ export interface Session {
   llmFallbackReason?: string
   isDemo: boolean
   demoCaseId?: string
+  materialId?: string
+  material?: Material | null
   dataNotice?: string
   experiment: ExperimentDTO
   matrix?: number[][] | null

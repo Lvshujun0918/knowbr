@@ -1,0 +1,679 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { api, ApiError, exportUrl } from '../api/client'
+import { errorMessage } from '../lib/utils'
+import type {
+  ChatMessage,
+  ChatResponse,
+  Diagnosis,
+  Hint,
+  Revision,
+  Session,
+  Summary,
+  TransferState,
+} from '../types'
+import AlertBox from '../components/AlertBox.vue'
+import EvidenceCardView from '../components/EvidenceCardView.vue'
+
+const props = defineProps<{ id: string }>()
+const router = useRouter()
+
+const session = ref<Session | null>(null)
+const messages = ref<ChatMessage[]>([])
+const loading = ref(true)
+const loadError = ref('')
+const actionError = ref('')
+const sending = ref(false)
+const input = ref('')
+const composerMode = ref<'ask' | 'revision'>('ask')
+const transferAnswers = reactive<Record<number, string>>({})
+const listRef = ref<HTMLDivElement | null>(null)
+
+const evidence = computed(() => session.value?.material?.evidence ?? null)
+const reportMarkdown = computed(() => session.value?.material?.markdown ?? '')
+const hasExplanation = computed(() => (session.value?.experiment.studentInitialExplanation ?? '').trim() !== '')
+const transfer = computed<TransferState | null>(() => session.value?.transfer ?? null)
+const canHint = computed(() => (session.value?.hints.length ?? 0) < 3 && hasExplanation.value)
+const canStartTransfer = computed(() => hasExplanation.value && !transfer.value?.itemId)
+const canComplete = computed(() => !!transfer.value?.answered && session.value?.status !== 'completed')
+
+function asDiagnosis(m: ChatMessage): Diagnosis {
+  return (m.payload ?? {}) as Diagnosis
+}
+function asHint(m: ChatMessage): Hint {
+  return (m.payload ?? {}) as Hint
+}
+function asRevision(m: ChatMessage): { revision: Revision; improved: boolean } {
+  return (m.payload ?? {}) as { revision: Revision; improved: boolean }
+}
+function asTransfer(m: ChatMessage): TransferState {
+  return (m.payload ?? {}) as TransferState
+}
+function asSummary(m: ChatMessage): { summary: Summary; markdown: string } {
+  return (m.payload ?? {}) as { summary: Summary; markdown: string }
+}
+
+const revisionProgressLabel: Record<string, string> = {
+  improved: '有修正',
+  partial: '部分修正',
+  none: '尚未修正',
+}
+
+function scrollToBottom(): void {
+  const el = listRef.value
+  if (el) el.scrollTop = el.scrollHeight
+}
+
+function applyResponse(res: ChatResponse): void {
+  session.value = res.session
+  messages.value = res.messages
+  void nextTick(scrollToBottom)
+}
+
+async function loadChat(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    const res = await api.getChat(props.id)
+    applyResponse(res)
+  } catch (err) {
+    loadError.value = err instanceof ApiError ? err.message : errorMessage(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function send(): Promise<void> {
+  const text = input.value.trim()
+  if (text === '' || sending.value) return
+  actionError.value = ''
+  sending.value = true
+  try {
+    const res =
+      composerMode.value === 'revision' && hasExplanation.value
+        ? await api.postChatAction(props.id, 'revision', { content: text })
+        : await api.postChat(props.id, text)
+    applyResponse(res)
+    input.value = ''
+  } catch (err) {
+    actionError.value = err instanceof ApiError ? err.message : errorMessage(err)
+  } finally {
+    sending.value = false
+  }
+}
+
+async function runAction(
+  action: 'hint' | 'transfer' | 'transfer_answer' | 'complete',
+  payload: { answer?: string } = {},
+): Promise<void> {
+  if (sending.value) return
+  actionError.value = ''
+  sending.value = true
+  try {
+    const res = await api.postChatAction(props.id, action, payload)
+    applyResponse(res)
+  } catch (err) {
+    actionError.value = err instanceof ApiError ? err.message : errorMessage(err)
+  } finally {
+    sending.value = false
+  }
+}
+
+function submitTransferAnswer(messageId: number): void {
+  const answer = (transferAnswers[messageId] ?? '').trim()
+  if (answer === '') {
+    actionError.value = '请先写下你的迁移题答案，参考答案会在提交后显示。'
+    return
+  }
+  void runAction('transfer_answer', { answer })
+}
+
+function onComposerKeydown(e: KeyboardEvent): void {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault()
+    void send()
+  }
+}
+
+onMounted(() => {
+  void loadChat()
+})
+
+watch(
+  () => props.id,
+  () => {
+    void loadChat()
+  },
+)
+
+watch(
+  () => messages.value.length,
+  () => {
+    void nextTick(scrollToBottom)
+  },
+)
+
+</script>
+
+<template>
+  <div class="page chat-page">
+    <header class="chat-head">
+      <button type="button" class="btn btn--ghost btn--sm" @click="router.push('/app')">← 重新上传</button>
+      <div class="chat-head__title">
+        <h1 class="page-title">{{ session?.experiment.experimentTitle || '对话学习' }}</h1>
+        <p v-if="session" class="chat-head__meta">
+          <span class="tag tag--category">{{ session.diagnosis?.taskTypeLabel || '通用项目' }}</span>
+          <span class="chat-head__mode">{{ session.modeLabel }}</span>
+        </p>
+      </div>
+      <RouterLink to="/records" class="btn btn--ghost btn--sm">学习记录</RouterLink>
+    </header>
+
+    <AlertBox v-if="loadError" kind="warning" title="加载对话失败">{{ loadError }}</AlertBox>
+
+    <div v-else-if="loading" class="card state-inline">
+      <span class="spinner spinner--sm" aria-hidden="true"></span> 正在加载对话…
+    </div>
+
+    <div v-else-if="session" class="chat-layout">
+      <aside class="chat-left">
+        <section class="card project-card">
+          <h2 class="card__title">项目与报告</h2>
+          <dl class="project-facts">
+            <template v-if="session.experiment.experimentGoal">
+              <dt>目标</dt>
+              <dd>{{ session.experiment.experimentGoal }}</dd>
+            </template>
+            <template v-if="session.experiment.datasetDescription">
+              <dt>数据</dt>
+              <dd>{{ session.experiment.datasetDescription }}</dd>
+            </template>
+            <template v-if="session.material">
+              <dt>来源</dt>
+              <dd>{{ session.material.sourceName }}</dd>
+            </template>
+          </dl>
+        </section>
+
+        <section v-if="evidence" class="card">
+          <EvidenceCardView :evidence="evidence" />
+        </section>
+
+        <section v-if="reportMarkdown" class="card report-card">
+          <details open>
+            <summary><h2 class="card__title report-card__title">当前报告</h2></summary>
+            <pre class="report-text">{{ reportMarkdown }}</pre>
+          </details>
+        </section>
+      </aside>
+
+      <main class="chat-right card">
+        <div ref="listRef" class="chat-messages" aria-live="polite">
+          <div v-for="msg in messages" :key="msg.id" class="chat-row" :class="`chat-row--${msg.role}`">
+            <template v-if="msg.kind === 'text'">
+              <div class="chat-bubble" :class="msg.role === 'user' ? 'chat-bubble--user' : 'chat-bubble--assistant'">
+                {{ msg.content }}
+              </div>
+            </template>
+
+            <template v-else-if="msg.kind === 'diagnosis'">
+              <article class="msg-card">
+                <header class="msg-card__head">
+                  <span>学习诊断 · {{ asDiagnosis(msg).taskTypeLabel }}</span>
+                  <span class="msg-card__muted">{{ asDiagnosis(msg).masteryLabel }}</span>
+                </header>
+                <p class="msg-card__main">{{ asDiagnosis(msg).mainIssue }}</p>
+                <p v-if="asDiagnosis(msg).reasoning" class="msg-card__text">{{ asDiagnosis(msg).reasoning }}</p>
+                <ul v-if="(asDiagnosis(msg).claims ?? []).length > 0" class="msg-card__list">
+                  <li v-for="c in asDiagnosis(msg).claims ?? []" :key="c.id">
+                    <strong>{{ c.statusLabel }}</strong>：{{ c.quote }}
+                    <div class="msg-card__muted">{{ c.judgment }}</div>
+                    <div v-if="c.nextQuestion" class="msg-card__muted">追问：{{ c.nextQuestion }}</div>
+                  </li>
+                </ul>
+                <p v-if="asDiagnosis(msg).nextStep" class="msg-card__next">下一步：{{ asDiagnosis(msg).nextStep }}</p>
+              </article>
+            </template>
+
+            <template v-else-if="msg.kind === 'hint'">
+              <article class="msg-card msg-card--hint">
+                <header class="msg-card__head">
+                  <span>第 {{ asHint(msg).level }} 级提示</span>
+                  <span class="msg-card__muted">{{ asHint(msg).source === 'llm' ? '大模型组织' : '规则模板' }}</span>
+                </header>
+                <p class="msg-card__main">{{ asHint(msg).content }}</p>
+                <p v-if="asHint(msg).why" class="msg-card__muted">为什么给这条：{{ asHint(msg).why }}</p>
+                <p v-if="asHint(msg).targetKnowledge" class="msg-card__muted">针对知识点：{{ asHint(msg).targetKnowledge }}</p>
+              </article>
+            </template>
+
+            <template v-else-if="msg.kind === 'revision'">
+              <article class="msg-card">
+                <header class="msg-card__head">
+                  <span>修正反馈</span>
+                  <span class="msg-card__muted">{{ revisionProgressLabel[asRevision(msg).revision?.progress] || asRevision(msg).revision?.progress }}</span>
+                </header>
+                <p class="msg-card__main">{{ asRevision(msg).revision?.feedback }}</p>
+                <ul v-if="(asRevision(msg).revision?.points ?? []).length > 0" class="msg-card__list">
+                  <li v-for="(p, i) in asRevision(msg).revision?.points ?? []" :key="i">{{ p }}</li>
+                </ul>
+                <p v-if="(asRevision(msg).revision?.missingKeywords ?? []).length > 0" class="msg-card__muted">
+                  还可以补充：{{ (asRevision(msg).revision?.missingKeywords ?? []).join('、') }}
+                </p>
+              </article>
+            </template>
+
+            <template v-else-if="msg.kind === 'transfer_question'">
+              <article class="msg-card msg-card--transfer">
+                <header class="msg-card__head">
+                  <span>迁移测试 · {{ asTransfer(msg).topic }}</span>
+                  <span class="msg-card__muted">{{ asTransfer(msg).taskTypeLabel }}</span>
+                </header>
+                <p class="msg-card__text">{{ asTransfer(msg).context }}</p>
+                <p class="msg-card__main">{{ asTransfer(msg).question }}</p>
+                <ul v-if="(asTransfer(msg).rubric ?? []).length > 0" class="msg-card__list msg-card__list--inline">
+                  <li v-for="r in asTransfer(msg).rubric ?? []" :key="r.code">{{ r.title }}</li>
+                </ul>
+                <p class="msg-card__muted">{{ asTransfer(msg).answerRequirement }}</p>
+                <div class="transfer-answer">
+                  <textarea
+                    v-model="transferAnswers[msg.id]"
+                    class="textarea"
+                    rows="4"
+                    :disabled="sending || !!transfer?.answered"
+                    placeholder="先独立写下你的答案；提交后系统才会显示参考答案。"
+                  ></textarea>
+                  <button
+                    type="button"
+                    class="btn btn--primary btn--sm"
+                    :disabled="sending || !!transfer?.answered || (transferAnswers[msg.id] ?? '').trim() === ''"
+                    @click="submitTransferAnswer(msg.id)"
+                  >
+                    提交答案
+                  </button>
+                </div>
+                <p class="msg-card__muted">{{ asTransfer(msg).disclaimer }}</p>
+              </article>
+            </template>
+
+            <template v-else-if="msg.kind === 'transfer_result'">
+              <article class="msg-card msg-card--transfer">
+                <header class="msg-card__head">
+                  <span>迁移评分</span>
+                  <span class="msg-card__muted">{{ asTransfer(msg).scoreLabel }}</span>
+                </header>
+                <ul v-if="(asTransfer(msg).rubricFeedback ?? []).length > 0" class="msg-card__list">
+                  <li v-for="f in asTransfer(msg).rubricFeedback ?? []" :key="f.code">
+                    <strong>{{ f.score }} / {{ f.maxScore }}</strong> {{ f.title }}：{{ f.reason }}
+                  </li>
+                </ul>
+                <details v-if="asTransfer(msg).referenceAnswer" class="msg-card__details">
+                  <summary>参考答案与要点</summary>
+                  <p class="msg-card__text">{{ asTransfer(msg).referenceAnswer }}</p>
+                  <ul v-if="(asTransfer(msg).expectedPoints ?? []).length > 0" class="msg-card__list">
+                    <li v-for="(p, i) in asTransfer(msg).expectedPoints ?? []" :key="i">{{ p }}</li>
+                  </ul>
+                </details>
+                <p class="msg-card__muted">{{ asTransfer(msg).disclaimer }}</p>
+              </article>
+            </template>
+
+            <template v-else-if="msg.kind === 'summary'">
+              <article class="msg-card">
+                <header class="msg-card__head">
+                  <span>学习反馈</span>
+                  <span class="msg-card__muted">{{ asSummary(msg).summary?.modeLabel }}</span>
+                </header>
+                <p class="msg-card__main">{{ asSummary(msg).summary?.mainIssue }}</p>
+                <p class="msg-card__text">{{ asSummary(msg).summary?.teacherSummary }}</p>
+                <ul v-if="(asSummary(msg).summary?.studentNextSteps ?? []).length > 0" class="msg-card__list">
+                  <li v-for="(s, i) in asSummary(msg).summary?.studentNextSteps ?? []" :key="i">{{ s }}</li>
+                </ul>
+                <div class="summary-actions">
+                  <a class="btn btn--secondary btn--sm" :href="exportUrl(session.id, 'md')" download>导出 Markdown</a>
+                  <a class="btn btn--ghost btn--sm" :href="exportUrl(session.id, 'txt')" download>导出 TXT</a>
+                </div>
+              </article>
+            </template>
+          </div>
+
+          <p v-if="messages.length === 0" class="state-inline">还没有对话，先在下方开始吧。</p>
+        </div>
+
+        <div v-if="actionError" class="chat-error" role="alert">{{ actionError }}</div>
+
+        <div class="chat-actions">
+          <button
+            v-if="canHint"
+            type="button"
+            class="btn btn--secondary btn--sm"
+            :disabled="sending"
+            @click="runAction('hint')"
+          >
+            给我下一级提示（{{ session.hintState?.nextLevel ?? 1 }} 级）
+          </button>
+          <button
+            v-if="canStartTransfer"
+            type="button"
+            class="btn btn--secondary btn--sm"
+            :disabled="sending"
+            @click="runAction('transfer')"
+          >
+            进入迁移测试
+          </button>
+          <button
+            v-if="canComplete"
+            type="button"
+            class="btn btn--primary btn--sm"
+            :disabled="sending"
+            @click="runAction('complete')"
+          >
+            完成本次学习
+          </button>
+        </div>
+
+        <div class="chat-composer">
+          <div v-if="hasExplanation" class="composer-tabs">
+            <button
+              type="button"
+              class="composer-tab"
+              :class="{ 'is-active': composerMode === 'ask' }"
+              @click="composerMode = 'ask'"
+            >
+              提问
+            </button>
+            <button
+              type="button"
+              class="composer-tab"
+              :class="{ 'is-active': composerMode === 'revision' }"
+              @click="composerMode = 'revision'"
+            >
+              提交修正解释
+            </button>
+          </div>
+          <p v-else class="composer-hint">首条回复会作为你自己的实验解释，系统随后给出诊断与追问。</p>
+          <textarea
+            v-model="input"
+            class="textarea"
+            rows="3"
+            :placeholder="
+              !hasExplanation
+                ? '先说说你自己对这份报告的理解，或直接提出你最困惑的问题…'
+                : composerMode === 'ask'
+                  ? '针对报告或本次实验提问，例如：报告里这个结果说明什么？'
+                  : '写下你修正后的解释；系统会判断是否有所修正。'
+            "
+            @keydown="onComposerKeydown"
+          ></textarea>
+          <div class="composer-foot">
+            <span class="composer-hint">Ctrl / ⌘ + Enter 发送</span>
+            <button type="button" class="btn btn--primary" :disabled="sending || input.trim() === ''" @click="send">
+              {{ sending ? '处理中…' : composerMode === 'revision' && hasExplanation ? '提交修正解释' : '发送' }}
+            </button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.chat-page {
+  display: grid;
+  gap: var(--sp-4);
+}
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+}
+.chat-head__title {
+  flex: 1;
+  min-width: 200px;
+}
+.chat-head__title .page-title {
+  margin: 0;
+  font-size: var(--fs-h2);
+}
+.chat-head__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-caption);
+  color: var(--c-ink-3);
+}
+.chat-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+}
+.chat-left {
+  display: grid;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+.project-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 10px;
+  margin: 0;
+  font-size: var(--fs-small);
+}
+.project-facts dt {
+  color: var(--c-ink-3);
+}
+.project-facts dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.report-card details > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.report-card__title {
+  display: inline;
+}
+.report-text {
+  max-height: 48vh;
+  overflow: auto;
+  margin: var(--sp-3) 0 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--c-line);
+  background: var(--c-surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.chat-right {
+  display: flex;
+  flex-direction: column;
+  min-height: 70vh;
+  min-width: 0;
+  padding: 0;
+}
+.chat-messages {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-height: 66vh;
+  overflow: auto;
+  padding: var(--sp-4);
+}
+.chat-row {
+  display: flex;
+}
+.chat-row--user {
+  justify-content: flex-end;
+}
+.chat-bubble {
+  max-width: 86%;
+  padding: 10px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.chat-bubble--user {
+  background: var(--c-primary);
+  border-color: var(--c-primary);
+  color: #fff;
+}
+.chat-bubble--assistant {
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+.msg-card {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-left: 3px solid var(--c-primary);
+  background: var(--c-surface);
+  border-radius: var(--r-sm);
+}
+.msg-card--hint {
+  border-left-color: var(--c-copper);
+  background: var(--c-surface-2);
+}
+.msg-card--transfer {
+  border-left-color: var(--c-info);
+}
+.msg-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-medium);
+  color: var(--c-ink);
+}
+.msg-card__muted {
+  font-size: var(--fs-caption);
+  color: var(--c-ink-3);
+  font-weight: var(--fw-regular);
+}
+.msg-card__main {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: var(--lh-snug);
+  color: var(--c-ink);
+  white-space: pre-wrap;
+}
+.msg-card__text {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-body);
+  color: var(--c-ink-2);
+  white-space: pre-wrap;
+}
+.msg-card__next {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--c-primary);
+}
+.msg-card__list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: var(--fs-small);
+  color: var(--c-ink-2);
+}
+.msg-card__list--inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding-left: 18px;
+}
+.msg-card__details summary {
+  cursor: pointer;
+  font-size: var(--fs-small);
+  color: var(--c-primary);
+}
+.transfer-answer {
+  display: grid;
+  gap: 8px;
+}
+.transfer-answer .textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chat-error {
+  margin: 0 var(--sp-4) var(--sp-2);
+  padding: 8px 10px;
+  border: 1px solid var(--c-danger);
+  background: var(--c-danger-bg);
+  color: var(--c-danger);
+  font-size: var(--fs-small);
+}
+.chat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 var(--sp-4) var(--sp-3);
+}
+.chat-composer {
+  display: grid;
+  gap: 8px;
+  padding: var(--sp-4);
+  border-top: 1px solid var(--c-line);
+  background: var(--c-surface-2);
+}
+.chat-composer .textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--c-surface);
+}
+.composer-tabs {
+  display: flex;
+  gap: 4px;
+}
+.composer-tab {
+  padding: 5px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-ink-2);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+.composer-tab.is-active {
+  border-color: var(--c-primary);
+  color: var(--c-primary);
+  background: var(--c-primary-soft);
+}
+.composer-hint {
+  margin: 0;
+  font-size: var(--fs-caption);
+  color: var(--c-ink-3);
+}
+.composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+@media (max-width: 960px) {
+  .chat-layout {
+    grid-template-columns: 1fr;
+  }
+  .chat-messages {
+    max-height: 60vh;
+  }
+}
+</style>
