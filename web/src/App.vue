@@ -18,7 +18,7 @@ onMounted(() => {
       <header class="app-header">
         <div class="app-header__inner">
           <RouterLink to="/" class="app-brand" aria-label="知行桥首页">
-            <img class="app-brand__mark" src="/favicon.svg" alt="" />
+            <img class="app-brand__mark" src="/favicon.svg?v=2" alt="" />
             <span class="app-brand__name">知行桥</span>
             <span class="app-brand__sub">人工智能基础课程教学衔接智能体</span>
           </RouterLink>

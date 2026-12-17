@@ -3,7 +3,9 @@ package api_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"knowbr/server/internal/api"
@@ -35,6 +37,35 @@ func TestHeadReusesGetRoutes(t *testing.T) {
 		if ct := rec.Header().Get("Content-Type"); ct == "" {
 			t.Errorf("HEAD %s 缺少 Content-Type", path)
 		}
+	}
+}
+
+// favicon 必须作为 SVG 返回；落到单页回退会被当成 HTML，浏览器解析失败后图标空白。
+func TestFaviconServedAsSVG(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<!doctype html>"), 0o644); err != nil {
+		t.Fatalf("写入 index.html 失败：%v", err)
+	}
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"></svg>`
+	if err := os.WriteFile(filepath.Join(dir, "favicon.svg"), []byte(svg), 0o644); err != nil {
+		t.Fatalf("写入 favicon.svg 失败：%v", err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "favicon.db"))
+	if err != nil {
+		t.Fatalf("打开数据库失败：%v", err)
+	}
+	srv := api.NewServer(st, api.Config{Version: "test", WebDist: dir}, services.NewLLMClient(services.LLMConfig{}))
+	req := httptest.NewRequest(http.MethodGet, "/favicon.svg", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /favicon.svg 应返回 200，实际 %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/svg+xml") {
+		t.Errorf("favicon Content-Type 应为 image/svg+xml，实际 %q", ct)
+	}
+	if rec.Body.String() != svg {
+		t.Errorf("favicon 响应内容应是 SVG 源文件，实际 %q", rec.Body.String())
 	}
 }
 
