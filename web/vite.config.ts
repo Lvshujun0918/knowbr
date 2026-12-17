@@ -7,6 +7,13 @@ export default defineConfig({
     vue(),
     ui({
       colorMode: false,
+      icon: {
+        mode: 'svg',
+        clientBundle: { scan: true },
+      },
+      experimental: {
+        componentDetection: true,
+      },
       ui: {
         colors: {
           primary: 'brand',

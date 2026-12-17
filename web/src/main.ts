@@ -1,5 +1,8 @@
 import { createApp } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
+import '@fontsource-variable/outfit'
+import '@fontsource-variable/inter'
+import '@fontsource-variable/jetbrains-mono'
 import App from './App.vue'
 import { router } from './router'
 import './styles/tailwind.css'
