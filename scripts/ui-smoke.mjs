@@ -178,7 +178,10 @@ try {
   check("选择 Markdown 报告文件", await uploadMarkdown("soil_report.md", reportMarkdown));
   check("点击「上传并解析」", await clickText("上传并解析"));
   check("解析出证据卡", await waitFor(`document.body.innerText.includes("解析出的证据卡")`, 20000));
-  check("显示报告原文预览", await contains("当前报告"));
+  check(
+    "解析出的报告正文默认折叠",
+    await waitFor(`document.body.innerText.includes("解析出的报告正文") && !!document.querySelector("details.report-details:not([open])")`),
+  );
   check("点击「确认并进入对话」", await clickText("确认并进入对话"));
   check("跳转到对话页", await waitFor(`location.pathname.startsWith("/chat/")`, 15000));
   check("对话页展示首条说明与输入框", await waitFor(`document.body.innerText.includes("首条回复会作为你自己的实验解释")`));
