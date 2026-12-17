@@ -730,7 +730,7 @@ const planStatusLabel: Record<string, string> = { done: '已完成', current: '�
         </div>
 
         <p v-if="hintNotice" class="side-note" aria-live="polite">{{ hintNotice }}</p>
-        <div v-if="panelError" class="alert alert--danger" role="alert">{{ panelError }}</div>
+        <AlertBox v-if="panelError" kind="danger">{{ panelError }}</AlertBox>
       </aside>
     </div>
   </section>

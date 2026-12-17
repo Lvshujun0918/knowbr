@@ -312,16 +312,21 @@
   margin-top: var(--sp-4);
 }
 
-.page > .alert {
+.page > .callout {
   margin-bottom: var(--sp-4);
 }
 
-.panel > .alert {
+.panel > .callout {
   margin-bottom: var(--sp-4);
 }
 
-.card .alert {
+.card .callout {
   margin-top: var(--sp-4);
+}
+
+.upload-page > .callout,
+.chat-page > .callout {
+  margin-bottom: 0;
 }
 
 .form {
@@ -416,80 +421,87 @@
   color: var(--c-ink-3);
 }
 
-/* ---------- 提示框（UAlert 与原生 .alert 共用克制的配色） ---------- */
-.alert,
-.alert-box {
+/* ---------- 文档式提示块（仿 Nuxt Content callout） ---------- */
+.callout {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-  border: 1px solid var(--c-line);
-  border-left: 3px solid var(--c-info);
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--callout-line);
   border-radius: var(--r-sm);
-  background: var(--c-info-bg);
-}
-
-.alert--info,
-.alert-box--info {
-  border-color: var(--c-info-line);
-  border-left-color: var(--c-info);
-  background: var(--c-info-bg);
-}
-
-.alert--success,
-.alert-box--success {
-  border-color: var(--c-success-line);
-  border-left-color: var(--c-success);
-  background: var(--c-success-bg);
-}
-
-.alert--warning,
-.alert-box--warning {
-  border-color: var(--c-warning-line);
-  border-left-color: var(--c-warning);
-  background: var(--c-warning-bg);
-}
-
-.alert--danger,
-.alert-box--danger {
-  border-color: var(--c-danger-line);
-  border-left-color: var(--c-danger);
-  background: var(--c-danger-bg);
-}
-
-.alert__title {
-  font-family: var(--font-sans);
-  font-size: var(--fs-small);
-  font-weight: 600;
-  color: var(--c-ink);
-}
-
-.alert__body,
-.alert-box__body {
-  font-size: var(--fs-small);
+  background: var(--callout-bg);
+  color: var(--callout-color);
+  font-size: 0.875rem;
   line-height: 1.7;
-  color: var(--c-ink-2);
+  transition: border-color var(--t-fast), background var(--t-fast);
 }
 
-.alert-box [data-slot="title"] {
-  font-size: var(--fs-small);
+.callout--info {
+  --callout-color: var(--c-info);
+  --callout-line: var(--c-info-line);
+  --callout-bg: var(--c-info-bg);
+}
+
+.callout--success {
+  --callout-color: var(--c-success);
+  --callout-line: var(--c-success-line);
+  --callout-bg: var(--c-success-bg);
+}
+
+.callout--warning {
+  --callout-color: var(--c-warning);
+  --callout-line: var(--c-warning-line);
+  --callout-bg: var(--c-warning-bg);
+}
+
+.callout--danger {
+  --callout-color: var(--c-danger);
+  --callout-line: var(--c-danger-line);
+  --callout-bg: var(--c-danger-bg);
+}
+
+.callout__icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  color: var(--callout-color);
+}
+
+.callout__content {
+  min-width: 0;
+  flex: 1;
+  color: var(--callout-color);
+}
+
+.callout__title {
+  margin-right: 6px;
   font-weight: 600;
-  color: var(--c-ink);
-  margin-bottom: 2px;
 }
 
-.alert-box [data-slot="description"] {
-  margin-top: 0;
+.callout__content > p {
+  display: inline;
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
 }
 
-.alert-box__body > p + p {
-  margin-top: 4px;
+.callout__content > p + p::before {
+  content: " ";
 }
 
-.alert__extra {
-  margin-top: var(--sp-1);
-  font-size: var(--fs-caption);
-  color: var(--c-ink-3);
+.callout__content .list {
+  display: block;
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: inherit;
+}
+
+.callout__content .list > li {
+  list-style: disc;
+  color: inherit;
 }
 
 /* ---------- 模式徽标 ---------- */

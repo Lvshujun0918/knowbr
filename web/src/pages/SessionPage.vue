@@ -7,6 +7,7 @@ import type { Hint, HintState, Revision, Session, StepDef, Summary, TransferStat
 import { errorMessage, sessionStepIndex } from '../lib/utils'
 import StepIndicator from '../components/StepIndicator.vue'
 import StateBlock from '../components/StateBlock.vue'
+import AlertBox from '../components/AlertBox.vue'
 import DiagnosisPanel from '../components/session/DiagnosisPanel.vue'
 import TutoringPanel from '../components/session/TutoringPanel.vue'
 import TransferPanel from '../components/session/TransferPanel.vue'
@@ -97,10 +98,9 @@ function onCompleted(payload: { transfer: TransferState; summary: Summary; sessi
         <UButton to="/records" color="neutral" variant="ghost" icon="i-lucide-arrow-left">返回记录列表</UButton>
       </header>
 
-      <div v-if="session.dataNotice" class="alert alert--warning" role="note">
-        <strong class="alert__title">模拟案例</strong>
-        <div class="alert__body">{{ session.dataNotice }}</div>
-      </div>
+      <AlertBox v-if="session.dataNotice" kind="warning" title="模拟案例">
+        {{ session.dataNotice }}
+      </AlertBox>
 
       <div class="step-wrap">
         <StepIndicator

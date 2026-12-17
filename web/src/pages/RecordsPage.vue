@@ -146,7 +146,7 @@ onMounted(load)
     </StateBlock>
 
     <template v-else>
-      <div v-if="actionError" class="alert alert--danger" role="alert">{{ actionError }}</div>
+      <AlertBox v-if="actionError" kind="danger">{{ actionError }}</AlertBox>
       <div class="table-scroll card card--flush">
         <table class="table table--records" aria-label="学习记录列表">
           <thead>

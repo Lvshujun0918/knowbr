@@ -220,6 +220,6 @@ const busy = computed(() => pending.value !== '')
       </template>
     </template>
 
-    <div v-if="panelError" class="alert alert--danger" role="alert">{{ panelError }}</div>
+    <AlertBox v-if="panelError" kind="danger">{{ panelError }}</AlertBox>
   </section>
 </template>
