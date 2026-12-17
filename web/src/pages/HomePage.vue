@@ -44,12 +44,12 @@ async function tryDemo(): Promise<void> {
           {{ meta?.tagline ?? '先看学生提交的实验材料找问题，逐级给提示，再用一道新情境题看是否真的弄懂。' }}
         </p>
         <div class="hero__actions">
-          <RouterLink to="/app" class="btn btn--primary btn--lg">上传报告，开始学习诊断</RouterLink>
-          <button type="button" class="btn btn--secondary btn--lg" :disabled="loadingDemo" @click="tryDemo">
+          <UButton to="/app" color="primary" size="lg">上传报告，开始学习诊断</UButton>
+          <UButton type="button" color="neutral" variant="outline" size="lg" :loading="loadingDemo" @click="tryDemo">
             {{ loadingDemo ? '正在加载演示案例…' : '体验演示案例' }}
-          </button>
-          <RouterLink to="/records" class="btn btn--ghost btn--lg">查看学习记录 / 教师反馈</RouterLink>
-          <RouterLink to="/help" class="btn btn--ghost btn--lg">使用说明</RouterLink>
+          </UButton>
+          <UButton to="/records" color="neutral" variant="ghost" size="lg">查看学习记录 / 教师反馈</UButton>
+          <UButton to="/help" color="neutral" variant="ghost" size="lg">使用说明</UButton>
         </div>
         <p v-if="demoError" class="form-error" role="alert">{{ demoError }}</p>
 

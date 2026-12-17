@@ -159,7 +159,7 @@ watch(
 <template>
   <div class="page chat-page">
     <header class="chat-head">
-      <button type="button" class="btn btn--ghost btn--sm" @click="router.push('/app')">← 重新上传</button>
+      <UButton type="button" color="neutral" variant="ghost" size="sm" @click="router.push('/app')">← 重新上传</UButton>
       <div class="chat-head__title">
         <h1 class="page-title">{{ session?.experiment.experimentTitle || '对话学习' }}</h1>
         <p v-if="session" class="chat-head__meta">
@@ -167,7 +167,7 @@ watch(
           <span class="chat-head__mode">{{ session.modeLabel }}</span>
         </p>
       </div>
-      <RouterLink to="/records" class="btn btn--ghost btn--sm">学习记录</RouterLink>
+      <UButton to="/records" color="neutral" variant="ghost" size="sm">学习记录</UButton>
     </header>
 
     <AlertBox v-if="loadError" kind="warning" title="加载对话失败">{{ loadError }}</AlertBox>
@@ -277,21 +277,22 @@ watch(
                 </ul>
                 <p class="msg-card__muted">{{ asTransfer(msg).answerRequirement }}</p>
                 <div class="transfer-answer">
-                  <textarea
+                  <UTextarea
                     v-model="transferAnswers[msg.id]"
-                    class="textarea"
-                    rows="4"
+                    class="w-full"
+                    :rows="4"
                     :disabled="sending || !!transfer?.answered"
                     placeholder="先独立写下你的答案；提交后系统才会显示参考答案。"
-                  ></textarea>
-                  <button
+                  />
+                  <UButton
                     type="button"
-                    class="btn btn--primary btn--sm"
+                    color="primary"
+                    size="sm"
                     :disabled="sending || !!transfer?.answered || (transferAnswers[msg.id] ?? '').trim() === ''"
                     @click="submitTransferAnswer(msg.id)"
                   >
                     提交答案
-                  </button>
+                  </UButton>
                 </div>
                 <p class="msg-card__muted">{{ asTransfer(msg).disclaimer }}</p>
               </article>
@@ -331,8 +332,8 @@ watch(
                   <li v-for="(s, i) in asSummary(msg).summary?.studentNextSteps ?? []" :key="i">{{ s }}</li>
                 </ul>
                 <div class="summary-actions">
-                  <a class="btn btn--secondary btn--sm" :href="exportUrl(session.id, 'md')" download>导出 Markdown</a>
-                  <a class="btn btn--ghost btn--sm" :href="exportUrl(session.id, 'txt')" download>导出 TXT</a>
+                  <UButton :href="exportUrl(session.id, 'md')" download color="neutral" variant="outline" size="sm">导出 Markdown</UButton>
+                  <UButton :href="exportUrl(session.id, 'txt')" download color="neutral" variant="ghost" size="sm">导出 TXT</UButton>
                 </div>
               </article>
             </template>
@@ -344,33 +345,38 @@ watch(
         <div v-if="actionError" class="chat-error" role="alert">{{ actionError }}</div>
 
         <div class="chat-actions">
-          <button
+          <UButton
             v-if="canHint"
             type="button"
-            class="btn btn--secondary btn--sm"
+            color="neutral"
+            variant="outline"
+            size="sm"
             :disabled="sending"
             @click="runAction('hint')"
           >
             给我下一级提示（{{ session.hintState?.nextLevel ?? 1 }} 级）
-          </button>
-          <button
+          </UButton>
+          <UButton
             v-if="canStartTransfer"
             type="button"
-            class="btn btn--secondary btn--sm"
+            color="neutral"
+            variant="outline"
+            size="sm"
             :disabled="sending"
             @click="runAction('transfer')"
           >
             进入迁移测试
-          </button>
-          <button
+          </UButton>
+          <UButton
             v-if="canComplete"
             type="button"
-            class="btn btn--primary btn--sm"
+            color="primary"
+            size="sm"
             :disabled="sending"
             @click="runAction('complete')"
           >
             完成本次学习
-          </button>
+          </UButton>
         </div>
 
         <div class="chat-composer">
@@ -393,10 +399,10 @@ watch(
             </button>
           </div>
           <p v-else class="composer-hint">首条回复会作为你自己的实验解释，系统随后给出诊断与追问。</p>
-          <textarea
+          <UTextarea
             v-model="input"
-            class="textarea"
-            rows="3"
+            class="w-full"
+            :rows="3"
             :placeholder="
               !hasExplanation
                 ? '先说说你自己对这份报告的理解，或直接提出你最困惑的问题…'
@@ -405,12 +411,12 @@ watch(
                   : '写下你修正后的解释；系统会判断是否有所修正。'
             "
             @keydown="onComposerKeydown"
-          ></textarea>
+          />
           <div class="composer-foot">
             <span class="composer-hint">Ctrl / ⌘ + Enter 发送</span>
-            <button type="button" class="btn btn--primary" :disabled="sending || input.trim() === ''" @click="send">
+            <UButton type="button" color="primary" :disabled="sending || input.trim() === ''" :loading="sending" @click="send">
               {{ sending ? '处理中…' : composerMode === 'revision' && hasExplanation ? '提交修正解释' : '发送' }}
-            </button>
+            </UButton>
           </div>
         </div>
       </main>
@@ -422,12 +428,17 @@ watch(
 .chat-page {
   display: grid;
   gap: var(--sp-4);
+  padding-top: var(--sp-4);
 }
 .chat-head {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
   flex-wrap: wrap;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
 }
 .chat-head__title {
   flex: 1;
@@ -483,6 +494,7 @@ watch(
   margin: var(--sp-3) 0 0;
   padding: var(--sp-3);
   border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
   background: var(--c-surface-2);
   font-family: var(--font-mono);
   font-size: var(--fs-caption);
@@ -514,9 +526,9 @@ watch(
 }
 .chat-bubble {
   max-width: 86%;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border: 1px solid var(--c-line);
-  border-radius: var(--r-md);
+  border-radius: var(--r-sm);
   font-size: var(--fs-body);
   line-height: var(--lh-body);
   white-space: pre-wrap;
@@ -528,13 +540,13 @@ watch(
   color: #fff;
 }
 .chat-bubble--assistant {
-  background: var(--c-surface);
+  background: var(--c-surface-2);
   color: var(--c-ink);
 }
 .msg-card {
   width: 100%;
   display: grid;
-  gap: 8px;
+  gap: 6px;
   padding: 12px 14px;
   border: 1px solid var(--c-line);
   border-left: 3px solid var(--c-primary);
@@ -604,10 +616,6 @@ watch(
   display: grid;
   gap: 8px;
 }
-.transfer-answer .textarea {
-  width: 100%;
-  box-sizing: border-box;
-}
 .summary-actions {
   display: flex;
   flex-wrap: wrap;
@@ -615,8 +623,9 @@ watch(
 }
 .chat-error {
   margin: 0 var(--sp-4) var(--sp-2);
-  padding: 8px 10px;
-  border: 1px solid var(--c-danger);
+  padding: 10px 12px;
+  border: 1px solid #f6c9cf;
+  border-radius: var(--r-sm);
   background: var(--c-danger-bg);
   color: var(--c-danger);
   font-size: var(--fs-small);
@@ -634,11 +643,6 @@ watch(
   border-top: 1px solid var(--c-line);
   background: var(--c-surface-2);
 }
-.chat-composer .textarea {
-  width: 100%;
-  box-sizing: border-box;
-  background: var(--c-surface);
-}
 .composer-tabs {
   display: flex;
   gap: 4px;
@@ -646,16 +650,19 @@ watch(
 .composer-tab {
   padding: 5px 10px;
   border: 1px solid var(--c-line);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-xs);
   background: var(--c-surface);
   color: var(--c-ink-2);
   font-size: var(--fs-small);
+  font-weight: 500;
   cursor: pointer;
+  transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
 .composer-tab.is-active {
-  border-color: var(--c-primary);
-  color: var(--c-primary);
+  border-color: var(--c-primary-line);
+  color: var(--c-primary-strong);
   background: var(--c-primary-soft);
+  font-weight: 600;
 }
 .composer-hint {
   margin: 0;

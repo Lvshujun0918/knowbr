@@ -161,9 +161,9 @@ onBeforeUnmount(stopPolling)
             />
             <p v-if="selectedFile" class="field__hint">已选择：{{ selectedFile.name }}（{{ Math.ceil(selectedFile.size / 1024) }} KB）</p>
           </div>
-          <button type="button" class="btn btn--primary" :disabled="busy || !selectedFile" @click="uploadFile">
+          <UButton type="button" color="primary" :disabled="busy || !selectedFile" :loading="busy" @click="uploadFile">
             {{ busy ? '正在上传…' : '上传并解析' }}
-          </button>
+          </UButton>
           <p class="upload-note">
             暂不支持图片/PDF 解析时，可以改用下方的粘贴文本；也可以回到
             <RouterLink to="/submit">旧版填表流程</RouterLink>。
@@ -174,21 +174,21 @@ onBeforeUnmount(stopPolling)
           <h2 class="card__title">或粘贴报告文本</h2>
           <div class="field">
             <label class="field__label" for="paste-title">报告名称（选填）</label>
-            <input id="paste-title" v-model="pasteTitle" class="input" type="text" placeholder="例如：云图分类实验报告" />
+            <UInput id="paste-title" v-model="pasteTitle" type="text" placeholder="例如：云图分类实验报告" class="w-full" />
           </div>
           <div class="field">
             <label class="field__label" for="paste-content">报告正文（Markdown 或纯文本）</label>
-            <textarea
+            <UTextarea
               id="paste-content"
               v-model="pasteContent"
-              class="textarea textarea--mono"
-              rows="10"
+              :rows="10"
+              :ui="{ base: 'font-mono text-[13px] leading-relaxed' }"
               placeholder="把报告内容粘贴到这里；系统会在本地解析成证据卡，不调用外部服务。"
-            ></textarea>
+            class="w-full" />
           </div>
-          <button type="button" class="btn btn--secondary" :disabled="busy || pasteContent.trim() === ''" @click="parsePasted">
+          <UButton type="button" color="neutral" variant="outline" :disabled="busy || pasteContent.trim() === ''" :loading="busy" @click="parsePasted">
             {{ busy ? '正在解析…' : '解析粘贴文本' }}
-          </button>
+          </UButton>
         </section>
       </div>
     </template>
@@ -203,7 +203,7 @@ onBeforeUnmount(stopPolling)
               <template v-if="material.parseSource"> · 解析方式 {{ material.parseSource }}</template>
             </p>
           </div>
-          <button type="button" class="btn btn--ghost btn--sm" @click="resetMaterial">重新上传</button>
+          <UButton type="button" color="neutral" variant="ghost" size="sm" @click="resetMaterial">重新上传</UButton>
         </div>
 
         <p v-if="isParsing" class="state-inline material-status__parsing">
@@ -225,10 +225,10 @@ onBeforeUnmount(stopPolling)
           <EvidenceCardView v-if="evidence" :evidence="evidence" />
           <p v-else class="state-inline">本次没有抽取到证据卡。</p>
           <div class="confirm-actions">
-            <button type="button" class="btn btn--primary btn--lg" :disabled="confirming" @click="confirmMaterial">
+            <UButton type="button" color="primary" size="lg" :loading="confirming" @click="confirmMaterial">
               {{ confirming ? '正在进入对话…' : '确认并进入对话' }}
-            </button>
-            <RouterLink to="/submit" class="btn btn--ghost">改用旧版表单</RouterLink>
+            </UButton>
+            <UButton to="/submit" color="neutral" variant="ghost">改用旧版表单</UButton>
           </div>
         </section>
 
@@ -245,11 +245,14 @@ onBeforeUnmount(stopPolling)
 <style scoped>
 .upload-page {
   display: grid;
-  gap: var(--sp-5);
+  gap: var(--sp-4);
+}
+.upload-page .page-head {
+  margin-bottom: 0;
 }
 .upload-grid {
   display: grid;
-  gap: var(--sp-5);
+  gap: var(--sp-4);
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
 }
@@ -276,7 +279,7 @@ onBeforeUnmount(stopPolling)
 }
 .confirm-grid {
   display: grid;
-  gap: var(--sp-5);
+  gap: var(--sp-4);
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
 }
@@ -290,8 +293,9 @@ onBeforeUnmount(stopPolling)
   max-height: 62vh;
   overflow: auto;
   margin: 0;
-  padding: var(--sp-3);
+  padding: var(--sp-4);
   border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
   background: var(--c-surface-2);
   font-family: var(--font-mono);
   font-size: var(--fs-small);
