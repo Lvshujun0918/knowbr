@@ -275,7 +275,10 @@ func (r *AgentRuntime) Decide(ctx context.Context, in AgentInput, emit func(Agen
 		result.Fallbacks = append(result.Fallbacks, FallbackRecord{From: name, To: next, Reason: err.Error()})
 		log.Printf("智能体引擎 %s 失败，回退到 %s：%v", name, next, err)
 		if emit != nil {
-			emit(AgentEvent{Type: "fallback", Name: name, Result: next, Message: err.Error()})
+			emit(AgentEvent{
+				Type: "fallback", Name: name, Result: next, Message: err.Error(),
+				From: name, To: next, Reason: err.Error(),
+			})
 		}
 	}
 

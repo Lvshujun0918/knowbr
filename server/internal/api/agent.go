@@ -156,7 +156,15 @@ func (s *Server) AgentStream(c *gin.Context) {
 
 	in := s.agentInput(sess)
 	base := services.DecideNextAction(in)
-	send("started", gin.H{"decidedBy": base.DecidedBy, "engine": base.Engine, "version": 2})
+	startPayload := gin.H{
+		"version": 2, "decidedBy": base.DecidedBy,
+		"engine": base.Engine, "engineLabel": services.EngineLabel(base.Engine),
+	}
+	send("run_start", startPayload)
+	// 兼容旧客户端保留 started 事件，内容与 run_start 一致。
+	send("started", startPayload)
+
+	execute := c.Query("execute") == "1"
 
 	// 决策放到 goroutine 里跑，事件经 channel 回到本 goroutine 写出：
 	// ResponseWriter 只在处理请求的 goroutine 里写，工具回调不会直接碰它。
@@ -178,16 +186,76 @@ func (s *Server) AgentStream(c *gin.Context) {
 		send(ev.Type, ev)
 	}
 	result := <-done
+	step := result.Step
+
+	// execute=1 时在决策后执行动作；默认只预览决策，不改会话状态。
+	execResult := services.ExecResult{Note: "仅预览决策，未执行动作。"}
+	actionErr := ""
+	if execute {
+		execCtx := context.WithoutCancel(c.Request.Context())
+		execRes, err := s.executeAgentAction(execCtx, sess, step)
+		if err != nil {
+			actionErr = err.Error()
+			execResult = services.ExecResult{Executed: false, Note: "执行失败：" + err.Error()}
+		} else {
+			execResult = execRes
+		}
+	}
+
 	// SSE 决策也落库并更新会话最近链路，保证每一步都可回放、可观测。
-	sess.LastEngine = result.Step.Engine
-	sess.LastLatencyMs = int(result.Step.DurationMs)
+	sess.LastEngine = step.Engine
+	sess.LastLatencyMs = int(step.DurationMs)
 	sess.UpdatedAt = time.Now().UTC()
 	if err := s.store.Save(sess); err != nil {
 		log.Printf("保存 SSE 智能体决策记录失败：%v", err)
 	}
-	s.recordAgentRun(sess, result, services.ExecResult{})
-	send("decision", result.Step)
+	s.recordAgentRun(sess, result, execResult)
+
+	send("decision", step)
+	actionPayload := gin.H{
+		"executed": execResult.Executed, "note": execResult.Note,
+		"action": step.Action, "actionLabel": step.ActionLabel,
+	}
+	if actionErr != "" {
+		actionPayload["error"] = actionErr
+	}
+	if !execute {
+		actionPayload["skipped"] = true
+	}
+	if execResult.Hint != nil {
+		actionPayload["hint"] = *execResult.Hint
+	}
+	if execResult.Hints != nil {
+		actionPayload["hints"] = execResult.Hints
+	}
+	if execResult.HintState != nil {
+		actionPayload["hintState"] = *execResult.HintState
+	}
+	if execute {
+		actionPayload["session"] = s.sessionDTO(sess)
+	}
+	send("action_executed", actionPayload)
+
+	usagePayload := gin.H{
+		"promptTokens": result.Usage.PromptTokens, "completionTokens": result.Usage.CompletionTokens,
+		"totalTokens": result.Usage.TotalTokens, "traceId": result.TraceID,
+	}
+	if result.PromptID != "" {
+		usagePayload["promptId"] = result.PromptID
+		usagePayload["promptVersion"] = result.PromptVer
+	}
+	send("usage", usagePayload)
+
+	runEnd := gin.H{
+		"engine": step.Engine, "engineLabel": services.EngineLabel(step.Engine),
+		"durationMs": step.DurationMs, "traceId": result.TraceID,
+		"fallbacks": result.Fallbacks, "actionExecuted": execResult.Executed,
+		"usage": result.Usage,
+	}
+	send("run_end", runEnd)
+	// 兼容旧客户端保留 done 事件。
 	send("done", gin.H{
-		"engine": result.Step.Engine, "durationMs": result.Step.DurationMs, "traceId": result.TraceID,
+		"engine": step.Engine, "engineLabel": services.EngineLabel(step.Engine),
+		"durationMs": step.DurationMs, "traceId": result.TraceID,
 	})
 }

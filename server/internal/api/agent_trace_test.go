@@ -191,3 +191,49 @@ func pathForTest(t *testing.T, name string) string {
 	t.Helper()
 	return filepath.Join(t.TempDir(), name)
 }
+
+// SSE v2：事件按 run_start/tool/decision/action_executed/usage/run_end/done 推送，并保留旧事件。
+func TestAgentStreamEmitsV2EventsAndOptionalExecution(t *testing.T) {
+	h := newTestHandler(t, filepath.Join(t.TempDir(), "agent-sse.db"))
+	_, created := do(t, h, http.MethodPost, "/api/sessions", demoSubmission(t, "case-imbalance"))
+	id := digStr(t, created, "session", "id")
+
+	// 默认只预览，不执行动作。
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions/"+id+"/agent/stream", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	for _, want := range []string{"event: run_start", "event: started", "event: decision", "event: action_executed", "event: usage", "event: run_end", "event: done"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("SSE 输出缺少 %q：\n%s", want, body)
+		}
+	}
+	if !strings.Contains(body, `"skipped":true`) {
+		t.Errorf("预览流应标明 action_executed 被跳过：\n%s", body)
+	}
+	_, sessionAfterPreview := do(t, h, http.MethodGet, "/api/sessions/"+id, nil)
+	if len(digList(t, sessionAfterPreview, "session", "hints")) != 0 {
+		t.Error("预览流不应执行动作产生提示")
+	}
+
+	// execute=1 时流式决策后执行动作，并推送 action_executed。
+	req = httptest.NewRequest(http.MethodGet, "/api/sessions/"+id+"/agent/stream?execute=1", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	body = rec.Body.String()
+	if !strings.Contains(body, "event: action_executed") || !strings.Contains(body, `"executed":true`) {
+		t.Errorf("execute=1 应执行动作并推送 action_executed：\n%s", body)
+	}
+	if !strings.Contains(body, `"hint"`) {
+		t.Errorf("action_executed 应携带生成的提示：\n%s", body)
+	}
+	_, sessionAfterExec := do(t, h, http.MethodGet, "/api/sessions/"+id, nil)
+	if len(digList(t, sessionAfterExec, "session", "hints")) != 1 {
+		t.Errorf("流式执行后应生成一条提示，实际 %d", len(digList(t, sessionAfterExec, "session", "hints")))
+	}
+	// 两次 SSE 决策都应落库。
+	_, runsBody := do(t, h, http.MethodGet, "/api/sessions/"+id+"/agent/runs", nil)
+	if got := len(digList(t, runsBody, "runs")); got != 2 {
+		t.Errorf("应记录两次流式决策，实际 %d", got)
+	}
+}

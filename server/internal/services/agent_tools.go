@@ -118,7 +118,10 @@ func executeToolCall(t AgentTool, env ToolEnv, args json.RawMessage, onEvent fun
 		args = nil
 	}
 	if onEvent != nil {
-		onEvent(AgentEvent{Type: "tool_start", Name: spec.Name, Message: spec.Desc, Args: string(args)})
+		onEvent(AgentEvent{
+			Type: "tool_start", Name: spec.Name, Purpose: spec.Purpose, Permission: spec.Permission,
+			Message: spec.Desc, Args: string(args),
+		})
 	}
 	started := time.Now()
 	result, err := t.Run(env, args)
@@ -134,7 +137,10 @@ func executeToolCall(t AgentTool, env ToolEnv, args json.RawMessage, onEvent fun
 		DurationMs: took.Milliseconds(),
 	}
 	if onEvent != nil {
-		onEvent(AgentEvent{Type: "tool_end", Name: spec.Name, Result: result, DurationMs: took.Milliseconds()})
+		onEvent(AgentEvent{
+			Type: "tool_end", Name: spec.Name, Purpose: spec.Purpose, Permission: spec.Permission,
+			Result: result, DurationMs: took.Milliseconds(),
+		})
 	}
 	return call
 }

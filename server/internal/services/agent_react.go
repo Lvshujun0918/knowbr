@@ -72,10 +72,15 @@ func (t *reactTool) InvokableRun(_ context.Context, arguments string, _ ...tool.
 type AgentEvent struct {
 	Type       string `json:"type"`
 	Name       string `json:"name,omitempty"`
+	Purpose    string `json:"purpose,omitempty"`
+	Permission string `json:"permission,omitempty"`
 	Result     string `json:"result,omitempty"`
 	Args       string `json:"args,omitempty"`
 	DurationMs int64  `json:"durationMs,omitempty"`
 	Message    string `json:"message,omitempty"`
+	From       string `json:"from,omitempty"`
+	To         string `json:"to,omitempty"`
+	Reason     string `json:"reason,omitempty"`
 }
 
 // ReActOptions 是一次 ReAct 决策的可配置项：步数上限、工具结果预算与进度回调。
