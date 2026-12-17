@@ -7,8 +7,13 @@ defineProps<{
 </script>
 
 <template>
-  <span class="mode-badge" :class="mode.llmConfigured ? 'mode-badge--llm' : 'mode-badge--rule'" :title="mode.notice">
-    <span class="mode-badge__dot" aria-hidden="true"></span>
+  <UBadge
+    :color="mode.llmConfigured ? 'info' : 'success'"
+    variant="subtle"
+    size="sm"
+    class="mode-badge"
+    :title="mode.notice"
+  >
     {{ mode.label }}
-  </span>
+  </UBadge>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-withDefaults(
+const props = withDefaults(
   defineProps<{
     kind?: 'info' | 'success' | 'warning' | 'danger'
     title?: string
@@ -7,13 +7,28 @@ withDefaults(
   }>(),
   { kind: 'info', title: '', live: false },
 )
+
+const colors = {
+  info: 'info',
+  success: 'success',
+  warning: 'warning',
+  danger: 'error',
+} as const
 </script>
 
 <template>
-  <div class="alert" :class="`alert--${kind}`" :role="kind === 'danger' ? 'alert' : undefined" :aria-live="live ? 'polite' : undefined">
-    <strong v-if="title" class="alert__title">{{ title }}</strong>
-    <div class="alert__body">
-      <slot />
-    </div>
-  </div>
+  <UAlert
+    :color="colors[props.kind]"
+    variant="subtle"
+    :title="props.title || undefined"
+    :class="`alert-box alert-box--${props.kind}`"
+    :role="props.kind === 'danger' ? 'alert' : undefined"
+    :aria-live="props.live ? 'polite' : undefined"
+  >
+    <template #description>
+      <div class="alert-box__body">
+        <slot />
+      </div>
+    </template>
+  </UAlert>
 </template>
