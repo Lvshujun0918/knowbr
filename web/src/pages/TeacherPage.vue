@@ -218,6 +218,22 @@ const selectedTransferAnswered = computed(() => {
   return check?.answered ?? false
 })
 
+const selectedProcessTraces = computed(() => selectedRecord.value?.processTraces ?? [])
+
+const processKindLabels: Record<string, string> = {
+  initial_explanation: '初始解释',
+  ask: '报告问答',
+  revision: '修正解释',
+  transfer_answer: '迁移题答案',
+}
+
+function formatProcessElapsed(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '—'
+  if (ms < 1000) return `${Math.round(ms)}ms`
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`
+  return `${Math.floor(ms / 60000)}分${Math.round((ms % 60000) / 1000)}秒`
+}
+
 const engineRows = computed(() => {
   const q = agentQuality.value
   if (!q || q.totalRuns <= 0) return [] as Array<{ code: string; label: string; count: number }>
@@ -1025,6 +1041,28 @@ onMounted(() => {
                   </span>
                 </div>
               </div>
+
+              <section class="detail-block" aria-labelledby="detail-process-title">
+                <div class="detail-block__head">
+                  <h4 id="detail-process-title" class="detail-block__title">作答过程留痕</h4>
+                  <span class="detail-block__hint">仅作教师复核线索，不作为 AI 判定依据</span>
+                </div>
+                <p v-if="selectedProcessTraces.length === 0" class="muted-text muted-text--tight">暂无作答过程记录。</p>
+                <ul v-else class="process-list">
+                  <li v-for="(p, idx) in selectedProcessTraces" :key="`${p.createdAt}-${idx}`" class="process-item">
+                    <div class="process-item__head">
+                      <span class="tag tag--neutral">{{ processKindLabels[p.kind] || p.kind }}</span>
+                      <span class="process-item__meta">
+                        {{ p.contentRunes }} 字 · 用时 {{ formatProcessElapsed(p.elapsedMs) }} · 粘贴 {{ p.pastedChars }} 字 /
+                        {{ p.pasteCount }} 次
+                      </span>
+                    </div>
+                    <div v-if="p.signals && p.signals.length > 0" class="tag-row process-item__signals">
+                      <span v-for="(signal, si) in p.signals" :key="si" class="tag tag--warning">{{ signal }}</span>
+                    </div>
+                  </li>
+                </ul>
+              </section>
 
               <div class="agent-run">
                 <template v-if="selectedRecord.lastRun || selectedRecord.record.lastEngine">
@@ -2855,6 +2893,41 @@ onMounted(() => {
 
 .agent-run__note--warn {
   color: var(--c-warning);
+}
+
+.process-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.process-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface-2);
+}
+
+.process-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.process-item__meta {
+  color: var(--c-ink-3);
+  font-size: var(--fs-caption);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.process-item__signals {
+  margin: 0;
 }
 
 /* ---------- 复核 ---------- */

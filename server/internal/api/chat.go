@@ -106,7 +106,8 @@ func (s *Server) PostChat(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Message string `json:"message"`
+		Message string                     `json:"message"`
+		Process *models.AnswerProcessInput `json:"process"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, 400, "BAD_JSON", "消息格式不正确，请检查后重试。", err.Error())
@@ -128,6 +129,11 @@ func (s *Server) PostChat(c *gin.Context) {
 	ctx := s.withCapabilityObserver(c.Request.Context(), sess.ID)
 	services.ReportProgress(ctx, "chat", "正在整理你的回复与学习诊断…")
 	mat, ev := s.sessionMaterialContext(sess)
+	processKind := "ask"
+	if strings.TrimSpace(sess.StudentInitialExplanation) == "" {
+		processKind = "initial_explanation"
+	}
+	s.appendAnswerProcess(sess, processKind, message, body.Process)
 
 	if strings.TrimSpace(sess.StudentInitialExplanation) == "" {
 		sess.StudentInitialExplanation = message
@@ -356,9 +362,10 @@ func (s *Server) PostChatAction(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Action  string `json:"action"`
-		Content string `json:"content"`
-		Answer  string `json:"answer"`
+		Action  string                     `json:"action"`
+		Content string                     `json:"content"`
+		Answer  string                     `json:"answer"`
+		Process *models.AnswerProcessInput `json:"process"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, 400, "BAD_JSON", "请求格式不正确。", err.Error())
@@ -369,11 +376,11 @@ func (s *Server) PostChatAction(c *gin.Context) {
 	case "hint":
 		s.chatActionHint(c, sess)
 	case "revision":
-		s.chatActionRevision(c, sess, body.Content)
+		s.chatActionRevision(c, sess, body.Content, body.Process)
 	case "transfer":
 		s.chatActionTransfer(c, sess)
 	case "transfer_answer":
-		s.chatActionTransferAnswer(c, sess, body.Answer)
+		s.chatActionTransferAnswer(c, sess, body.Answer, body.Process)
 	case "complete":
 		s.chatActionComplete(c, sess)
 	default:
@@ -400,7 +407,7 @@ func (s *Server) chatActionHint(c *gin.Context, sess *models.Session) {
 	s.respondChat(c, sess, chatAgentPayload(result, execResult))
 }
 
-func (s *Server) chatActionRevision(c *gin.Context, sess *models.Session, content string) {
+func (s *Server) chatActionRevision(c *gin.Context, sess *models.Session, content string, process *models.AnswerProcessInput) {
 	content = strings.TrimSpace(content)
 	if content == "" {
 		fail(c, 400, "REVISION_EMPTY", "请先写下你现在的解释，再提交。提交后系统会判断是否有所修正。", "")
@@ -414,6 +421,7 @@ func (s *Server) chatActionRevision(c *gin.Context, sess *models.Session, conten
 		fail(c, 500, "INTERNAL", "保存消息失败："+err.Error(), "")
 		return
 	}
+	s.appendAnswerProcess(sess, "revision", content, process)
 	diag, _ := decodeJSON[services.Diagnosis](sess.DiagnosisJSON)
 	metrics, _ := decodeJSON[services.MatrixMetrics](sess.MetricsJSON)
 	revisions, _ := decodeJSON[[]models.Revision](sess.RevisionsJSON)
@@ -558,7 +566,7 @@ func (s *Server) generateOrLoadTransfer(ctx context.Context, sess *models.Sessio
 	return state, nil
 }
 
-func (s *Server) chatActionTransferAnswer(c *gin.Context, sess *models.Session, answer string) {
+func (s *Server) chatActionTransferAnswer(c *gin.Context, sess *models.Session, answer string, process *models.AnswerProcessInput) {
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
 		fail(c, 400, "ANSWER_EMPTY", "请先写下你的答案再提交；参考答案会在提交之后显示。", "")
@@ -598,6 +606,7 @@ func (s *Server) chatActionTransferAnswer(c *gin.Context, sess *models.Session, 
 	sess.TransferScore = revealed.Score
 	sess.Status = models.StatusTransfer
 	sess.UpdatedAt = time.Now().UTC()
+	s.appendAnswerProcess(sess, "transfer_answer", answer, process)
 	if _, err := s.addChatMessage(sess.ID, models.ChatRoleUser, models.ChatKindText, "我的迁移题回答："+answer, nil); err != nil {
 		fail(c, 500, "INTERNAL", "保存答案失败："+err.Error(), "")
 		return

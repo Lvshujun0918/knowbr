@@ -284,12 +284,13 @@ func (s *Server) TeacherOverview(c *gin.Context) {
 			lastRun = agentRunDTO(run)
 		}
 		records = append(records, gin.H{
-			"record":       s.recordDTO(&list[i]),
-			"mainIssue":    list[i].MainIssue,
-			"hintLevels":   hintLevels(list[i]),
-			"summary":      list[i].TeacherSummary,
-			"intervention": list[i].TeacherIntervention,
-			"lastRun":      lastRun,
+			"record":        s.recordDTO(&list[i]),
+			"mainIssue":     list[i].MainIssue,
+			"hintLevels":    hintLevels(list[i]),
+			"summary":       list[i].TeacherSummary,
+			"intervention":  list[i].TeacherIntervention,
+			"lastRun":       lastRun,
+			"processTraces": answerProcesses(list[i].AnswerProcessJSON),
 		})
 	}
 	real, demo := countDemo(list)

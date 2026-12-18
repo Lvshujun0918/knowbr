@@ -56,6 +56,26 @@ type AskTurn struct {
 	CreatedAt string `json:"createdAt"`
 }
 
+// AnswerProcessInput 是前端随提交附带的作答过程元数据，可被前端伪造，仅作教师复核线索。
+type AnswerProcessInput struct {
+	ElapsedMs   int `json:"elapsedMs"`
+	InputEvents int `json:"inputEvents"`
+	PasteCount  int `json:"pasteCount"`
+	PastedChars int `json:"pastedChars"`
+}
+
+// AnswerProcess 是服务端落库的作答过程留痕与提示。
+type AnswerProcess struct {
+	Kind         string   `json:"kind"`
+	ContentRunes int      `json:"contentRunes"`
+	ElapsedMs    int      `json:"elapsedMs"`
+	InputEvents  int      `json:"inputEvents"`
+	PasteCount   int      `json:"pasteCount"`
+	PastedChars  int      `json:"pastedChars"`
+	Signals      []string `json:"signals"`
+	CreatedAt    string   `json:"createdAt"`
+}
+
 // Revision 是学生提交的一次修正解释及其反馈。
 type Revision struct {
 	Content           string   `json:"content"`
@@ -125,14 +145,15 @@ type Session struct {
 	StudentInitialExplanation string `gorm:"type:text" json:"studentInitialExplanation"`
 	StudentQuestion           string `gorm:"type:text" json:"question"`
 
-	DiagnosisJSON string `gorm:"type:text" json:"-"`
-	MetricsJSON   string `gorm:"type:text" json:"-"`
-	HintsJSON     string `gorm:"type:text" json:"-"`
-	RevisionsJSON string `gorm:"type:text" json:"-"`
-	AsksJSON      string `gorm:"type:text" json:"-"`
-	TransferJSON  string `gorm:"type:text" json:"-"`
-	SummaryJSON   string `gorm:"type:text" json:"-"`
-	HintStateJSON string `gorm:"type:text" json:"-"`
+	DiagnosisJSON     string `gorm:"type:text" json:"-"`
+	MetricsJSON       string `gorm:"type:text" json:"-"`
+	HintsJSON         string `gorm:"type:text" json:"-"`
+	RevisionsJSON     string `gorm:"type:text" json:"-"`
+	AsksJSON          string `gorm:"type:text" json:"-"`
+	AnswerProcessJSON string `gorm:"type:text" json:"-"`
+	TransferJSON      string `gorm:"type:text" json:"-"`
+	SummaryJSON       string `gorm:"type:text" json:"-"`
+	HintStateJSON     string `gorm:"type:text" json:"-"`
 
 	MainIssue           string `gorm:"size:255" json:"mainIssue"`
 	CategoriesCSV       string `gorm:"size:255" json:"-"`

@@ -1,4 +1,5 @@
 import type {
+  AnswerProcessPayload,
   ApiErrorBody,
   ChatResponse,
   DeleteResponse,
@@ -242,10 +243,16 @@ export const api = {
   getChat: (sessionId: string) =>
     request<ChatResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/chat`),
 
-  postChat: (sessionId: string, message: string, onProgress?: ProgressHandler, onDelta?: DeltaHandler) =>
+  postChat: (
+    sessionId: string,
+    message: string,
+    onProgress?: ProgressHandler,
+    onDelta?: DeltaHandler,
+    process?: AnswerProcessPayload,
+  ) =>
     requestStream<ChatResponse>(
       `/api/sessions/${encodeURIComponent(sessionId)}/chat`,
-      { method: 'POST', body: JSON.stringify({ message }) },
+      { method: 'POST', body: JSON.stringify(process ? { message, process } : { message }) },
       onProgress,
       onDelta,
     ),
@@ -253,7 +260,7 @@ export const api = {
   postChatAction: (
     sessionId: string,
     action: 'hint' | 'revision' | 'transfer' | 'transfer_answer' | 'complete',
-    payload: { content?: string; answer?: string } = {},
+    payload: { content?: string; answer?: string; rationale?: string; process?: AnswerProcessPayload } = {},
     onProgress?: ProgressHandler,
     onDelta?: DeltaHandler,
   ) =>

@@ -5,6 +5,7 @@ import { api, ApiError, downloadSummary } from '../api/client'
 import { errorMessage } from '../lib/utils'
 import { renderReportInline, renderReportText } from '../lib/report'
 import type {
+  AnswerProcessPayload,
   ChatAgentInfo,
   ChatMessage,
   ChatResponse,
@@ -62,6 +63,67 @@ const input = ref('')
 const composerMode = ref<'ask' | 'revision'>('ask')
 const transferAnswers = reactive<Record<number, string>>({})
 const listRef = ref<HTMLDivElement | null>(null)
+
+interface InputTrace {
+  startedAt: number | null
+  inputEvents: number
+  pasteCount: number
+  pastedChars: number
+}
+
+function emptyTrace(): InputTrace {
+  return { startedAt: null, inputEvents: 0, pasteCount: 0, pastedChars: 0 }
+}
+
+const composerTrace = ref<InputTrace>(emptyTrace())
+const transferTraces = reactive<Record<number, InputTrace>>({})
+
+function traceForTransfer(messageId: number): InputTrace {
+  if (!transferTraces[messageId]) transferTraces[messageId] = emptyTrace()
+  return transferTraces[messageId]
+}
+
+function markTraceInput(trace: InputTrace): void {
+  if (trace.startedAt === null) trace.startedAt = Date.now()
+  trace.inputEvents += 1
+}
+
+function markTracePaste(trace: InputTrace, event: Event): void {
+  const text = (event as ClipboardEvent).clipboardData?.getData('text') ?? ''
+  if (!text) return
+  if (trace.startedAt === null) trace.startedAt = Date.now()
+  trace.pasteCount += 1
+  trace.pastedChars += Array.from(text).length
+}
+
+function buildProcess(trace: InputTrace): AnswerProcessPayload {
+  return {
+    elapsedMs: trace.startedAt === null ? 0 : Math.max(0, Date.now() - trace.startedAt),
+    inputEvents: trace.inputEvents,
+    pasteCount: trace.pasteCount,
+    pastedChars: trace.pastedChars,
+  }
+}
+
+function resetTransferTraces(): void {
+  for (const key of Object.keys(transferTraces)) delete transferTraces[Number(key)]
+}
+
+function onComposerInput(): void {
+  markTraceInput(composerTrace.value)
+}
+
+function onComposerPaste(event: Event): void {
+  markTracePaste(composerTrace.value, event)
+}
+
+function onTransferInput(messageId: number): void {
+  markTraceInput(traceForTransfer(messageId))
+}
+
+function onTransferPaste(messageId: number, event: Event): void {
+  markTracePaste(traceForTransfer(messageId), event)
+}
 
 const demoStarter = computed(() =>
   session.value?.material?.sourceName === 'classification-report.pdf'
@@ -187,6 +249,8 @@ async function loadChat(): Promise<void> {
   lastAgent.value = null
   pendingKind.value = ''
   clearLiveReply()
+  composerTrace.value = emptyTrace()
+  resetTransferTraces()
   try {
     const res = await api.getChat(props.id)
     applyResponse(res)
@@ -215,13 +279,15 @@ async function send(): Promise<void> {
     if (p.message) progressText.value = p.message
   }
   try {
+    const process = buildProcess(composerTrace.value)
     const res =
       composerMode.value === 'revision' && hasExplanation.value
-        ? await api.postChatAction(props.id, 'revision', { content: text }, onProgress, handleDelta)
-        : await api.postChat(props.id, text, onProgress, handleDelta)
+        ? await api.postChatAction(props.id, 'revision', { content: text, process }, onProgress, handleDelta)
+        : await api.postChat(props.id, text, onProgress, handleDelta, process)
     clearLiveReply()
     applyResponse(res)
     input.value = ''
+    composerTrace.value = emptyTrace()
   } catch (err) {
     actionError.value = err instanceof ApiError ? err.message : errorMessage(err)
   } finally {
@@ -234,7 +300,7 @@ async function send(): Promise<void> {
 
 async function runAction(
   action: 'hint' | 'transfer' | 'transfer_answer' | 'complete',
-  payload: { answer?: string } = {},
+  payload: { answer?: string; rationale?: string; process?: AnswerProcessPayload } = {},
 ): Promise<void> {
   if (sending.value) return
   actionError.value = ''
@@ -287,13 +353,15 @@ async function downloadExport(format: 'md' | 'txt'): Promise<void> {
   }
 }
 
-function submitTransferAnswer(messageId: number): void {
+async function submitTransferAnswer(messageId: number): Promise<void> {
   const answer = (transferAnswers[messageId] ?? '').trim()
   if (answer === '') {
     actionError.value = '请先写下你的迁移题答案，参考答案会在提交后显示。'
     return
   }
-  void runAction('transfer_answer', { answer })
+  const process = buildProcess(traceForTransfer(messageId))
+  await runAction('transfer_answer', { answer, process })
+  if (actionError.value === '') transferTraces[messageId] = emptyTrace()
 }
 
 function onComposerKeydown(e: KeyboardEvent): void {
@@ -483,7 +551,10 @@ watch(pendingKind, () => {
                     :rows="4"
                     :disabled="sending || !!transfer?.answered"
                     placeholder="先独立写下你的答案；提交后系统才会显示参考答案。"
+                    @input="onTransferInput(msg.id)"
+                    @paste="onTransferPaste(msg.id, $event)"
                   />
+                  <p class="msg-card__muted">系统会记录输入时长与粘贴情况供教师复核，请独立作答。</p>
                   <UButton
                     type="button"
                     color="primary"
@@ -798,9 +869,11 @@ watch(pendingKind, () => {
                   : '写下你修正后的解释；系统会判断是否有所修正。'
             "
             @keydown="onComposerKeydown"
+            @input="onComposerInput"
+            @paste="onComposerPaste"
           />
           <div class="composer-foot">
-            <span class="composer-hint">{{ sending && progressText ? progressText : 'Ctrl / ⌘ + Enter 发送' }}</span>
+            <span class="composer-hint">{{ sending && progressText ? progressText : 'Ctrl / ⌘ + Enter 发送 · 输入过程将记录供教师复核' }}</span>
             <UButton type="button" color="primary" icon="i-lucide-send" :disabled="sending || input.trim() === ''" :loading="sending" @click="send">
               {{ sending ? '处理中…' : composerMode === 'revision' && hasExplanation ? '提交修正解释' : '发送' }}
             </UButton>

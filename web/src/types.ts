@@ -315,6 +315,21 @@ export interface RubricFeedback {
   matchedKeywords: string[] | null
 }
 
+/** 前端采集的作答过程元数据；仅作为教师复核线索。 */
+export interface AnswerProcessPayload {
+  elapsedMs: number
+  inputEvents: number
+  pasteCount: number
+  pastedChars: number
+}
+
+export interface AnswerProcess extends AnswerProcessPayload {
+  kind: string
+  contentRunes: number
+  signals: string[] | null
+  createdAt: string
+}
+
 export interface TransferState {
   itemId: string
   topic: string
@@ -329,6 +344,7 @@ export interface TransferState {
   maxScore: number
   rubric: RubricDimRef[]
   answer?: string
+  rationale?: string
   answered: boolean
   score: number
   scoreLabel: string
@@ -627,6 +643,7 @@ export interface TeacherRecord {
   summary: string
   intervention: boolean
   lastRun?: AgentRun | null
+  processTraces?: AnswerProcess[]
 }
 
 export interface CommonIssue {

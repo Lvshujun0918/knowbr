@@ -96,4 +96,15 @@ describe('requestStream SSE 解析', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse(['event: progress\ndata: {"stage":"started"}\n\n'])))
     await expect(api.postChat('s1', '你好')).rejects.toBeInstanceOf(ApiError)
   })
+
+  it('提交作答过程元数据时随请求体发送 process', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      sseResponse(['event: result\ndata: {"ok":true,"messages":[],"session":{"id":"s1"}}\n\n']),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const process = { elapsedMs: 4200, inputEvents: 3, pasteCount: 1, pastedChars: 18 }
+    await api.postChat('s1', '你好', undefined, undefined, process)
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit
+    expect(JSON.parse(String(init.body))).toMatchObject({ message: '你好', process })
+  })
 })
