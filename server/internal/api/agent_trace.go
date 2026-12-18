@@ -47,6 +47,7 @@ func (s *Server) recordAgentRun(sess *models.Session, result services.DecisionRe
 	run := &models.AgentRun{
 		ID:               uuid.NewString(),
 		SessionID:        sess.ID,
+		Kind:             "decision",
 		CreatedAt:        time.Now().UTC(),
 		TraceID:          traceID,
 		Engine:           engine,
@@ -106,6 +107,7 @@ func agentRunDTO(run models.AgentRun) models.AgentRunDTO {
 	dto := models.AgentRunDTO{
 		ID:               run.ID,
 		SessionID:        run.SessionID,
+		Kind:             run.Kind,
 		CreatedAt:        run.CreatedAt.Format(time.RFC3339),
 		TraceID:          run.TraceID,
 		Engine:           run.Engine,

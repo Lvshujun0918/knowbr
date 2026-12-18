@@ -154,7 +154,7 @@ func (s *Server) createUploadedMaterial(c *gin.Context) {
 			c.JSON(200, gin.H{"ok": true, "material": materialDTO(m)})
 			return
 		}
-		s.finalizeMaterial(m, markdown, "local-"+strings.TrimPrefix(ext, "."))
+		s.finalizeMaterial(s.withCapabilityObserver(c.Request.Context(), m.ID), m, markdown, "local-"+strings.TrimPrefix(ext, "."))
 		if err := s.store.CreateMaterial(m); err != nil {
 			fail(c, 500, "INTERNAL", "保存材料失败："+err.Error(), "")
 			return
@@ -187,6 +187,7 @@ func (s *Server) createUploadedMaterial(c *gin.Context) {
 func (s *Server) parseMaterialAsync(materialID, filePath, fileName string) {
 	ctx, cancel := context.WithTimeout(context.Background(), materialParseTimeout+30*time.Second)
 	defer cancel()
+	ctx = s.withCapabilityObserver(ctx, materialID)
 	m, err := s.store.GetMaterial(materialID)
 	if err != nil {
 		return
@@ -206,19 +207,20 @@ func (s *Server) parseMaterialAsync(materialID, filePath, fileName string) {
 		_ = s.store.SaveMaterial(m)
 		return
 	}
-	s.finalizeMaterial(m, markdown, source)
+	s.finalizeMaterial(ctx, m, markdown, source)
 	m.UpdatedAt = time.Now().UTC()
 	_ = s.store.SaveMaterial(m)
 }
 
 // finalizeMaterial 由解析后的 Markdown 生成通用证据卡与提交草稿。
-func (s *Server) finalizeMaterial(m *models.Material, markdown, parseSource string) {
+// 配置大模型时先由模型按章节抽取并做原文锚点校验，失败或无模型时退回规则抽取。
+func (s *Server) finalizeMaterial(ctx context.Context, m *models.Material, markdown, parseSource string) {
 	fallbackTitle := m.Title
 	if strings.TrimSpace(fallbackTitle) == "" {
 		fallbackTitle = m.SourceName
 	}
 	markdown = services.NormalizeReportMarkdown(markdown)
-	card := services.ExtractEvidence(markdown, fallbackTitle)
+	card := services.ExtractEvidenceWithLLM(ctx, s.llm, markdown, fallbackTitle)
 	sub := services.EvidenceToSubmission(card, markdown)
 	m.Markdown = markdown
 	m.ParseSource = parseSource

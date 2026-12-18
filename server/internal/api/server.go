@@ -206,6 +206,8 @@ func (s *Server) Meta(c *gin.Context) {
 	for _, name := range services.EngineNames() {
 		agentEngines = append(agentEngines, gin.H{"name": name, "label": services.EngineLabel(name)})
 	}
+	// 模型能力运行（证据抽取、提示生成、修正分析、迁移出题/评分等）在运行质量中按 llm 归类。
+	agentEngines = append(agentEngines, gin.H{"name": "llm", "label": "大模型能力"})
 	agentTools := services.AllToolSpecs()
 	agentCapabilities := services.CapabilityInfos()
 	agentCfg := services.LoadAgentConfig()

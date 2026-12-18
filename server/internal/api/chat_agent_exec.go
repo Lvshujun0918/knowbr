@@ -148,18 +148,15 @@ func (e askEvidenceExecutor) Execute(_ context.Context, req services.ExecRequest
 type transferExecutor struct{ s *Server }
 
 // Execute 生成（或复用）迁移题并写入迁移题卡片；作答前不展示参考答案。
-func (e transferExecutor) Execute(_ context.Context, req services.ExecRequest) (services.ExecResult, error) {
+func (e transferExecutor) Execute(ctx context.Context, req services.ExecRequest) (services.ExecResult, error) {
 	sess := req.Session
-	state, err := e.s.generateOrLoadTransfer(sess)
+	state, err := e.s.generateOrLoadTransfer(ctx, sess)
 	if err != nil {
 		return services.ExecResult{}, err
 	}
-	if !state.Answered {
-		state.ReferenceAnswer = ""
-		state.ExpectedPoints = nil
-	}
+	publicState := services.RevealReference(state)
 	if _, err := e.s.addChatMessage(sess.ID, models.ChatRoleAssistant, models.ChatKindTransferQuestion,
-		"现在换一个新情境，先独立作答，提交后才会显示参考答案。", state); err != nil {
+		"现在换一个新情境，先独立作答，提交后才会显示参考答案。", publicState); err != nil {
 		return services.ExecResult{}, err
 	}
 	sess.UpdatedAt = time.Now().UTC()
@@ -169,7 +166,7 @@ func (e transferExecutor) Execute(_ context.Context, req services.ExecRequest) (
 type completeExecutor struct{ s *Server }
 
 // Execute 收束学习闭环：揭示参考答案、标记完成、生成摘要并写入学习反馈卡片。
-func (e completeExecutor) Execute(_ context.Context, req services.ExecRequest) (services.ExecResult, error) {
+func (e completeExecutor) Execute(ctx context.Context, req services.ExecRequest) (services.ExecResult, error) {
 	sess := req.Session
 	state, ok := decodeJSON[services.TransferState](sess.TransferJSON)
 	if !ok || state.ItemID == "" || !state.Answered {
@@ -180,7 +177,7 @@ func (e completeExecutor) Execute(_ context.Context, req services.ExecRequest) (
 	sess.TransferJSON = encodeJSON(state)
 	sess.Status = models.StatusCompleted
 	sess.UpdatedAt = time.Now().UTC()
-	summary, markdown, err := e.s.buildAndStoreSummary(sess)
+	summary, markdown, err := e.s.buildAndStoreSummary(ctx, sess)
 	if err != nil {
 		return services.ExecResult{}, err
 	}

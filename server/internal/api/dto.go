@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -79,7 +80,7 @@ func (s *Server) sessionDTO(sess *models.Session) models.SessionDTO {
 		HintState:      hintState,
 		Revisions:      revisions,
 		Asks:           asks,
-		Transfer:       rawOrNil(sess.TransferJSON),
+		Transfer:       publicTransferJSON(sess.TransferJSON),
 		Summary:        rawOrNil(sess.SummaryJSON),
 		TeacherSummary: sess.TeacherSummary,
 		MainIssue:      sess.MainIssue,
@@ -102,6 +103,18 @@ func (s *Server) sessionDTO(sess *models.Session) models.SessionDTO {
 func decodeJSONOrNil[T any](s string) T {
 	v, _ := decodeJSON[T](s)
 	return v
+}
+
+// publicTransferJSON 在返回前端前清理未作答的参考答案，避免模型生成的答案提前泄露。
+func publicTransferJSON(raw string) json.RawMessage {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	if state, ok := decodeJSON[services.TransferState](raw); ok && state.ItemID != "" {
+		state = services.RevealReference(state)
+		return rawOrNil(encodeJSON(state))
+	}
+	return rawOrNil(raw)
 }
 
 // recordDTO 把数据库记录转换为记录列表行。

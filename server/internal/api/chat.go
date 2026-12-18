@@ -128,6 +128,7 @@ func (s *Server) PostChat(c *gin.Context) {
 		fail(c, 500, "INTERNAL", "保存消息失败："+err.Error(), "")
 		return
 	}
+	ctx := s.withCapabilityObserver(c.Request.Context(), sess.ID)
 	mat, ev := s.sessionMaterialContext(sess)
 
 	if strings.TrimSpace(sess.StudentInitialExplanation) == "" {
@@ -135,12 +136,12 @@ func (s *Server) PostChat(c *gin.Context) {
 		if strings.TrimSpace(sess.StudentQuestion) == "" {
 			sess.StudentQuestion = message
 		}
-		s.recomputeDiagnosis(c.Request.Context(), sess, mat, ev)
+		s.recomputeDiagnosis(ctx, sess, mat, ev)
 		diag, _ := decodeJSON[services.Diagnosis](sess.DiagnosisJSON)
 
 		// 如果学生第一条就是疑问，先解答疑惑，再给诊断卡，再反问。
 		if looksLikeQuestion(message) {
-			answer, err := s.answerChatQuestion(c.Request.Context(), sess, message, mat, ev)
+			answer, err := s.answerChatQuestion(ctx, sess, message, mat, ev)
 			if err != nil {
 				answer = "这个问题暂时没有得到回答：" + err.Error()
 			}
@@ -161,7 +162,7 @@ func (s *Server) PostChat(c *gin.Context) {
 			}
 		}
 	} else {
-		answer, err := s.answerChatQuestion(c.Request.Context(), sess, message, mat, ev)
+		answer, err := s.answerChatQuestion(ctx, sess, message, mat, ev)
 		if err != nil {
 			answer = "这个问题暂时没有得到回答：" + err.Error()
 		}
@@ -172,7 +173,7 @@ func (s *Server) PostChat(c *gin.Context) {
 		s.appendAskTurn(sess, message, answer)
 	}
 	var agentInfo gin.H
-	result, execResult, err := s.runChatAgentStep(c.Request.Context(), sess, "", false, false)
+	result, execResult, err := s.runChatAgentStep(ctx, sess, "", false, false)
 	if err != nil {
 		log.Printf("记录智能体决策建议失败：%v", err)
 	} else {
@@ -252,7 +253,7 @@ func (s *Server) recomputeDiagnosis(ctx context.Context, sess *models.Session, m
 	diag := services.Diagnose(input)
 	if s.llm.Available() {
 		llmCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-		enhanced, err := s.llm.EnhanceDiagnosis(llmCtx, diag, input, sess.ID)
+		enhanced, err := services.AnalyzeDiagnosisWithLLM(llmCtx, s.llm, diag, input)
 		cancel()
 		if err != nil {
 			sess.LLMFallbackReason = truncateForColumn(err.Error(), 240)
@@ -554,7 +555,8 @@ func (s *Server) chatActionRevision(c *gin.Context, sess *models.Session, conten
 	if !ok {
 		state = models.HintState{NextLevel: 1, MaxLevel: 3}
 	}
-	res := services.AnalyzeRevision(services.RevisionRequest{
+	_, ev := s.sessionMaterialContext(sess)
+	req := services.RevisionRequest{
 		Content:            content,
 		InitialExplanation: sess.StudentInitialExplanation,
 		Previous:           revisions,
@@ -562,7 +564,20 @@ func (s *Server) chatActionRevision(c *gin.Context, sess *models.Session, conten
 		Metrics:            metricsPtr(metrics),
 		State:              state,
 		TaskType:           diag.TaskType,
-	})
+		Evidence:           ev,
+	}
+	ctx := s.withCapabilityObserver(c.Request.Context(), sess.ID)
+	res := services.AnalyzeRevision(req)
+	if s.llm.Available() {
+		llmCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		llmRes, err := services.AnalyzeRevisionWithLLM(llmCtx, s.llm, req, res)
+		cancel()
+		if err != nil {
+			log.Printf("大模型分析修正失败，沿用规则判断：%v", err)
+		} else {
+			res = llmRes
+		}
+	}
 	revisions = append(revisions, res.Revision)
 	sess.RevisionsJSON = encodeJSON(revisions)
 	newState := res.State
@@ -570,8 +585,10 @@ func (s *Server) chatActionRevision(c *gin.Context, sess *models.Session, conten
 	if newState.NoProgressRounds >= 2 && !newState.TeacherIntervention {
 		newState.TeacherIntervention = true
 		newState.TeacherReason = "连续两轮修正解释没有进展，建议教师介入。"
-		sess.TeacherIntervention = true
 		escalated = true
+	}
+	if newState.TeacherIntervention {
+		sess.TeacherIntervention = true
 	}
 	sess.HintStateJSON = encodeJSON(newState)
 	if sess.Status == models.StatusDiagnosed {
@@ -591,7 +608,7 @@ func (s *Server) chatActionRevision(c *gin.Context, sess *models.Session, conten
 			"这已经是连续两轮没有进展了，我把本次学习标记为建议教师介入，并记录了原因："+newState.TeacherReason, nil)
 	}
 	var agentInfo gin.H
-	result, execResult, err := s.runChatAgentStep(c.Request.Context(), sess, "", true, false)
+	result, execResult, err := s.runChatAgentStep(ctx, sess, "", true, false)
 	if err != nil {
 		log.Printf("修正后继续决策失败：%v", err)
 	} else {
@@ -618,14 +635,8 @@ func (s *Server) chatActionTransfer(c *gin.Context, sess *models.Session) {
 	s.respondChat(c, sess, chatAgentPayload(result, execResult))
 }
 
-func (s *Server) generateOrLoadTransfer(sess *models.Session) (services.TransferState, error) {
+func (s *Server) generateOrLoadTransfer(ctx context.Context, sess *models.Session) (services.TransferState, error) {
 	if existing, ok := decodeJSON[services.TransferState](sess.TransferJSON); ok && existing.ItemID != "" {
-		if existing.Answered {
-			existing = services.RevealReference(existing)
-		} else {
-			existing.ReferenceAnswer = ""
-			existing.ExpectedPoints = nil
-		}
 		return existing, nil
 	}
 	diag, _ := decodeJSON[services.Diagnosis](sess.DiagnosisJSON)
@@ -641,7 +652,11 @@ func (s *Server) generateOrLoadTransfer(sess *models.Session) (services.Transfer
 		taskType = content.TaskGeneric
 	}
 	usedIDs, usedTopics := s.previousTransferHistory(sess.ID)
-	item, gen := services.GenerateTransfer(services.GenerateInput{
+	reportContext := "当前诊断主要问题：" + diag.MainIssue
+	if _, ev := s.sessionMaterialContext(sess); ev != nil {
+		reportContext = services.EvidenceCardPromptText(*ev) + "\n" + reportContext
+	}
+	genInput := services.GenerateInput{
 		TaskType:       taskType,
 		Archetypes:     archetypes,
 		MasteredPoints: services.TransferMasteredPoints(diag),
@@ -650,12 +665,27 @@ func (s *Server) generateOrLoadTransfer(sess *models.Session) (services.Transfer
 		UsedTopics:     usedTopics,
 		ExampleTexts:   content.ExampleScenarioTexts,
 		Seed:           sess.ID,
-	})
-	state := services.NewTransferState(item)
-	state.SelectionReason = gen.SelectionReason
-	state.DedupNote = gen.DedupNote
-	state.ComparedItems = gen.ComparedItems
-	state.SimilarityMax = gen.SimilarityMax
+		ReportContext:  reportContext,
+	}
+	var state services.TransferState
+	generated := false
+	if s.llm.Available() {
+		llmState, err := services.GenerateTransferWithLLM(ctx, s.llm, genInput)
+		if err != nil {
+			log.Printf("大模型生成迁移题失败，沿用规则题库：%v", err)
+		} else {
+			state = llmState
+			generated = true
+		}
+	}
+	if !generated {
+		item, gen := services.GenerateTransfer(genInput)
+		state = services.NewTransferState(item)
+		state.SelectionReason = gen.SelectionReason
+		state.DedupNote = gen.DedupNote
+		state.ComparedItems = gen.ComparedItems
+		state.SimilarityMax = gen.SimilarityMax
+	}
 	sess.TransferJSON = encodeJSON(state)
 	sess.Status = models.StatusTransfer
 	sess.UpdatedAt = time.Now().UTC()
@@ -677,7 +707,20 @@ func (s *Server) chatActionTransferAnswer(c *gin.Context, sess *models.Session, 
 		fail(c, 400, "TRANSFER_NOT_STARTED", "还没有生成迁移题，请先进入迁移测试。", "")
 		return
 	}
-	scored, ok := services.ScoreTransferState(current, answer)
+	ctx := s.withCapabilityObserver(c.Request.Context(), sess.ID)
+	var scored services.TransferState
+	ok = false
+	if s.llm.Available() {
+		llmScored, err := services.ScoreTransferStateWithLLM(ctx, s.llm, current, answer)
+		if err != nil {
+			log.Printf("大模型迁移题评分失败，沿用规则评分：%v", err)
+		} else {
+			scored, ok = llmScored, true
+		}
+	}
+	if !ok {
+		scored, ok = services.ScoreTransferState(current, answer)
+	}
 	if !ok {
 		fail(c, 500, "ITEM_MISSING", "找不到对应的迁移题，无法评分。", current.ItemID)
 		return
@@ -698,7 +741,7 @@ func (s *Server) chatActionTransferAnswer(c *gin.Context, sess *models.Session, 
 		return
 	}
 	var agentInfo gin.H
-	result, execResult, err := s.runChatAgentStep(c.Request.Context(), sess, "", false, false)
+	result, execResult, err := s.runChatAgentStep(ctx, sess, "", false, false)
 	if err != nil {
 		log.Printf("评分后记录智能体决策建议失败：%v", err)
 	} else {

@@ -51,6 +51,7 @@ func (s *Server) agentHistory(excludeID string) []models.Session {
 // runChatAgentStep 是对话流程的统一智能体入口：先由引擎链做决策，再按需通过执行器落副作用，
 // 最后把本次运行写入 agent_runs 并更新会话最近链路。requestedAction 非空表示学生显式请求的动作。
 func (s *Server) runChatAgentStep(ctx context.Context, sess *models.Session, requestedAction string, autoExec bool, requestedByStudent bool) (services.DecisionResult, services.ExecResult, error) {
+	ctx = s.withCapabilityObserver(ctx, sess.ID)
 	in := s.agentInput(sess)
 	in.RequestedAction = requestedAction
 	result := s.agent.Decide(ctx, in, nil)

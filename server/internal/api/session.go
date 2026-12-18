@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"sort"
@@ -84,7 +85,7 @@ func analyzeMatrix(sub models.Submission) ([][]float64, []string, *services.Matr
 	return clean, metrics.Labels, metrics, nil
 }
 
-func (s *Server) buildAndStoreSummary(sess *models.Session) (services.Summary, string, error) {
+func (s *Server) buildAndStoreSummary(ctx context.Context, sess *models.Session) (services.Summary, string, error) {
 	diag, _ := decodeJSON[services.Diagnosis](sess.DiagnosisJSON)
 	metrics, _ := decodeJSON[services.MatrixMetrics](sess.MetricsJSON)
 	hints, _ := decodeJSON[[]models.Hint](sess.HintsJSON)
@@ -116,7 +117,7 @@ func (s *Server) buildAndStoreSummary(sess *models.Session) (services.Summary, s
 		IsDemo:     sess.IsDemo,
 	})
 	if s.llm.Available() && sess.LLMUsed {
-		if text, err := s.llm.EnhanceSummary(ctxOrBackground(), summary, sess.ID); err == nil {
+		if text, err := s.llm.EnhanceSummary(ctx, summary, sess.ID); err == nil {
 			summary.TeacherSummary = text
 		}
 	}
@@ -135,7 +136,8 @@ func (s *Server) ExportSummary(c *gin.Context) {
 		notFound(c)
 		return
 	}
-	summary, markdown, err := s.buildAndStoreSummary(sess)
+	ctx := s.withCapabilityObserver(c.Request.Context(), sess.ID)
+	summary, markdown, err := s.buildAndStoreSummary(ctx, sess)
 	if err != nil {
 		fail(c, 500, "INTERNAL", "生成学习摘要失败："+err.Error(), "")
 		return

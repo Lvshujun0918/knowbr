@@ -40,7 +40,7 @@ func (s *Server) CreateDemoMaterial(c *gin.Context) {
 		Status:     models.MaterialParsing,
 		IsDemo:     true,
 	}
-	s.finalizeMaterial(m, builtinDemoMarkdown, "builtin-demo")
+	s.finalizeMaterial(s.withCapabilityObserver(c.Request.Context(), m.ID), m, builtinDemoMarkdown, "builtin-demo")
 	if err := s.store.CreateMaterial(m); err != nil {
 		fail(c, 500, "INTERNAL", "保存演示材料失败："+err.Error(), "")
 		return
