@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="web/public/favicon.svg" alt="知行桥图标" width="72" height="72">
+</p>
+
 <h1 align="center">知行桥 · 人工智能基础课程教学衔接智能体</h1>
 
 <div align="center">
