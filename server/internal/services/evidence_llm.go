@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 
 	"knowbr/server/internal/content"
 )
@@ -50,7 +49,7 @@ type evidenceExtractOut struct {
 }
 
 var evidenceExtractCapability = CapabilitySpec[evidenceExtractIn, evidenceExtractOut]{
-	Name: "evidence.extract", PromptID: PromptEvidenceExtract, PromptVersion: PromptVersionV1, Timeout: 25 * time.Second,
+	Name: "evidence.extract", PromptID: PromptEvidenceExtract, PromptVersion: PromptVersionV1,
 	BuildVars: func(in evidenceExtractIn) map[string]any {
 		return map[string]any{
 			"ReportPart": in.Chunk,

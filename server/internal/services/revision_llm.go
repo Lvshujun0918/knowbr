@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"knowbr/server/internal/content"
 	"knowbr/server/internal/models"
@@ -29,7 +28,7 @@ type revisionAssessOut struct {
 }
 
 var revisionAssessCapability = CapabilitySpec[revisionAssessIn, revisionAssessOut]{
-	Name: "revision.assess", PromptID: PromptRevisionAssess, PromptVersion: PromptVersionV1, Timeout: 25 * time.Second,
+	Name: "revision.assess", PromptID: PromptRevisionAssess, PromptVersion: PromptVersionV1,
 	StreamFields: revisionAssessStreamField,
 	BuildVars: func(in revisionAssessIn) map[string]any {
 		return map[string]any{

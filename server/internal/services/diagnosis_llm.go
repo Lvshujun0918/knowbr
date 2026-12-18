@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"knowbr/server/internal/content"
 )
@@ -41,7 +40,7 @@ type diagnosisAnalyzeOut struct {
 }
 
 var diagnosisAnalyzeCapability = CapabilitySpec[diagnosisAnalyzeIn, diagnosisAnalyzeOut]{
-	Name: "diagnosis.analyze", PromptID: PromptDiagnosisAnalyze, PromptVersion: PromptVersionV1, Timeout: 25 * time.Second,
+	Name: "diagnosis.analyze", PromptID: PromptDiagnosisAnalyze, PromptVersion: PromptVersionV1,
 	StreamFields: diagnosisStreamField,
 	SessionID:    func(in diagnosisAnalyzeIn) string { return in.Base.TaskType },
 	BuildVars: func(in diagnosisAnalyzeIn) map[string]any {

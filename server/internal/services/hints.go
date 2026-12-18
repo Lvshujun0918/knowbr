@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"knowbr/server/internal/content"
@@ -425,7 +424,7 @@ type hintGenerateOut struct {
 }
 
 var hintGenerateCapability = CapabilitySpec[hintCapIn, hintGenerateOut]{
-	Name: "hint.generate", PromptID: PromptHintGenerate, PromptVersion: PromptVersionV1, Timeout: 25 * time.Second,
+	Name: "hint.generate", PromptID: PromptHintGenerate, PromptVersion: PromptVersionV1,
 	StreamFields: hintGenerateStreamField,
 	BuildVars: func(in hintCapIn) map[string]any {
 		return map[string]any{

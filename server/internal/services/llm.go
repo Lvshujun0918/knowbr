@@ -26,6 +26,8 @@ type LLMConfig struct {
 	BaseURL string
 	APIKey  string
 	Model   string
+	// Timeout 是流式调用等待首个输出与相邻增量间隔的上限，不限制整段流式响应的总时长；
+	// 转发层忽略 stream 参数返回完整 JSON 时，仍按单次调用总时长处理。
 	Timeout time.Duration
 	// ExtraHeaders 是随每次请求发送的额外请求头。值中的 {{session}} 会被替换为本轮学习会话编号，
 	// 用于像 OpenCode Go 这样要求客户端上报稳定会话标识的服务。
@@ -100,13 +102,18 @@ func parseExtraHeaders(raw string) map[string]string {
 
 // LLMClient 是 OpenAI 兼容 Chat Completions 接口的最小客户端。
 type LLMClient struct {
-	cfg   LLMConfig
-	httpc *http.Client
+	cfg     LLMConfig
+	httpc   *http.Client
+	streamc *http.Client
 }
 
-// NewLLMClient 构造客户端。
+// NewLLMClient 构造客户端。streamc 不设总超时，由流式看门狗按首个输出与增量间隔控制。
 func NewLLMClient(cfg LLMConfig) *LLMClient {
-	return &LLMClient{cfg: cfg, httpc: &http.Client{Timeout: cfg.Timeout}}
+	return &LLMClient{
+		cfg:     cfg,
+		httpc:   &http.Client{Timeout: cfg.Timeout},
+		streamc: &http.Client{},
+	}
 }
 
 // Available 表示当前是否真的可以调用大模型。
@@ -138,7 +145,8 @@ type chatStreamOptions struct {
 type chatStreamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content string `json:"content"`
+			Content          string `json:"content"`
+			ReasoningContent string `json:"reasoning_content"`
 		} `json:"delta"`
 		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
@@ -200,36 +208,13 @@ func (c *LLMClient) marshalChatRequest(system, user string, stream bool) ([]byte
 }
 
 // Chat 调用 Chat Completions 接口，任何失败都会返回错误交由上层回退到规则模式。
+// 所有请求统一走流式接口：上下文带 deltaEmitter 时把正文增量实时回调给 SSE，否则只累积完整正文。
 // 遇到限流或网关临时故障会按 llmRetryBackoff 重试；sessionID 用于填充额外请求头中的 {{session}} 占位符。
-// 上下文带 deltaEmitter 时改走 OpenAI 兼容的流式响应，把正文增量实时回调给 SSE。
 func (c *LLMClient) Chat(ctx context.Context, system, user, sessionID string) (string, error) {
 	if !c.Available() {
 		return "", errors.New("未配置大模型 API Key，当前为规则模式")
 	}
-	if emitter := deltaEmitterFromContext(ctx); emitter != nil {
-		return c.chatStream(ctx, system, user, sessionID, emitter)
-	}
-	body, err := c.marshalChatRequest(system, user, false)
-	if err != nil {
-		return "", err
-	}
-	var lastErr error
-	for attempt := 0; ; attempt++ {
-		content, usage, retryable, err := c.chatOnce(ctx, body, sessionID)
-		if err == nil {
-			c.recordUsage(ctx, usage)
-			return content, nil
-		}
-		lastErr = err
-		if !retryable || attempt >= len(llmRetryBackoff) {
-			return "", lastErr
-		}
-		select {
-		case <-ctx.Done():
-			return "", lastErr
-		case <-time.After(llmRetryBackoff[attempt]):
-		}
-	}
+	return c.chatStream(ctx, system, user, sessionID, deltaEmitterFromContext(ctx))
 }
 
 // chatStream 请求流式 Chat Completions，逐段回调正文增量并累积完整内容；
@@ -259,15 +244,20 @@ func (c *LLMClient) chatStream(ctx context.Context, system, user, sessionID stri
 }
 
 func (c *LLMClient) chatStreamOnce(ctx context.Context, body []byte, sessionID string, onDelta func(string)) (string, TokenUsage, bool, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
+	reqCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	watchdog := startStreamWatchdog(ctx, c.cfg.Timeout, cancel)
+	defer watchdog.close()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.cfg.BaseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return "", TokenUsage{}, false, err
 	}
 	c.applyRequestHeaders(req, sessionID)
-	resp, err := c.httpc.Do(req)
+	resp, err := c.streamc.Do(req)
 	if err != nil {
+		if watchdog.timedOut() {
+			return "", TokenUsage{}, false, streamTimeoutError(false, c.cfg.Timeout)
+		}
 		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 			return "", TokenUsage{}, false, fmt.Errorf("调用大模型接口超时：%w", err)
 		}
@@ -282,6 +272,9 @@ func (c *LLMClient) chatStreamOnce(ctx context.Context, body []byte, sessionID s
 	if !strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		if err != nil {
+			if watchdog.timedOut() {
+				return "", TokenUsage{}, false, fmt.Errorf("调用大模型接口超时：%s 内未读完完整响应", c.cfg.Timeout)
+			}
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				return "", TokenUsage{}, false, fmt.Errorf("调用大模型接口超时：%w", err)
 			}
@@ -298,6 +291,7 @@ func (c *LLMClient) chatStreamOnce(ctx context.Context, body []byte, sessionID s
 	var sb strings.Builder
 	var usage TokenUsage
 	emitted := false
+	sawDelta := false
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, ":") || strings.HasPrefix(line, "event:") {
@@ -331,7 +325,12 @@ func (c *LLMClient) chatStreamOnce(ctx context.Context, body []byte, sessionID s
 			}
 		}
 		for _, choice := range chunk.Choices {
-			text := choice.Delta.Content
+			delta := choice.Delta
+			if delta.Content != "" || delta.ReasoningContent != "" {
+				sawDelta = true
+				watchdog.touch()
+			}
+			text := delta.Content
 			if text == "" {
 				continue
 			}
@@ -343,6 +342,9 @@ func (c *LLMClient) chatStreamOnce(ctx context.Context, body []byte, sessionID s
 		}
 	}
 	if err := scanner.Err(); err != nil {
+		if watchdog.timedOut() {
+			return "", TokenUsage{}, false, streamTimeoutError(sawDelta, c.cfg.Timeout)
+		}
 		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 			return "", TokenUsage{}, false, fmt.Errorf("调用大模型接口超时：%w", err)
 		}
@@ -355,40 +357,76 @@ func (c *LLMClient) chatStreamOnce(ctx context.Context, body []byte, sessionID s
 	return content, usage, false, nil
 }
 
-// chatOnce 发一次请求，返回正文与 token 用量，并告诉调用方这次失败是否值得重试。
-func (c *LLMClient) chatOnce(ctx context.Context, body []byte, sessionID string) (string, TokenUsage, bool, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.cfg.BaseURL+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return "", TokenUsage{}, false, err
+// streamTimeoutError 区分等待首个输出超时与流式输出中途空闲超时，便于按阶段排查。
+func streamTimeoutError(sawDelta bool, timeout time.Duration) error {
+	if sawDelta {
+		return fmt.Errorf("调用大模型接口超时：超过 %s 未收到新的输出", timeout)
 	}
-	c.applyRequestHeaders(req, sessionID)
-	resp, err := c.httpc.Do(req)
-	if err != nil {
-		// 超时由调用方设定的上限决定，不重试：重试只会把等待时间叠成数倍。
-		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-			return "", TokenUsage{}, false, fmt.Errorf("调用大模型接口超时：%w", err)
-		}
-		return "", TokenUsage{}, true, fmt.Errorf("调用大模型接口失败：%w", err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return "", TokenUsage{}, false, fmt.Errorf("调用大模型接口超时：%w", err)
-		}
-		return "", TokenUsage{}, false, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", TokenUsage{}, retryableStatus(resp.StatusCode), fmt.Errorf("大模型接口返回状态码 %d：%s", resp.StatusCode, truncate(string(raw), 200))
-	}
-	content, usage, err := parseChatCompletion(raw)
-	if err != nil {
-		return "", TokenUsage{}, false, err
-	}
-	return content, usage, false, nil
+	return fmt.Errorf("调用大模型接口超时：等待首个输出超过 %s", timeout)
 }
+
+// streamWatchdog 在流式调用中限制等待首个输出与相邻增量的最大间隔。
+// 每收到一段模型输出就重新计时；开始输出后不限制整段响应的总时长。
+// 超时后通过 cancel 中断上游请求，避免连接一直挂着。
+type streamWatchdog struct {
+	activity chan struct{}
+	expired  chan struct{}
+	done     chan struct{}
+}
+
+func startStreamWatchdog(parent context.Context, timeout time.Duration, cancel context.CancelFunc) *streamWatchdog {
+	w := &streamWatchdog{
+		activity: make(chan struct{}, 1),
+		expired:  make(chan struct{}),
+		done:     make(chan struct{}),
+	}
+	if timeout <= 0 {
+		return w
+	}
+	go func() {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		for {
+			select {
+			case <-w.activity:
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				timer.Reset(timeout)
+			case <-timer.C:
+				close(w.expired)
+				cancel()
+				return
+			case <-w.done:
+				return
+			case <-parent.Done():
+				return
+			}
+		}
+	}()
+	return w
+}
+
+func (w *streamWatchdog) touch() {
+	select {
+	case w.activity <- struct{}{}:
+	default:
+	}
+}
+
+func (w *streamWatchdog) timedOut() bool {
+	select {
+	case <-w.expired:
+		return true
+	default:
+		return false
+	}
+}
+
+func (w *streamWatchdog) close() { close(w.done) }
 
 // parseChatCompletion 解析非流式 Chat Completions 响应。
 func parseChatCompletion(raw []byte) (string, TokenUsage, error) {

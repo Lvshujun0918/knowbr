@@ -144,7 +144,6 @@ type CapabilitySpec[In any, Out any] struct {
 	Name          string
 	PromptID      string
 	PromptVersion string
-	Timeout       time.Duration
 	// Stream 为 true 表示输出是可直接展示的纯文本，请求带 SSE 时按 token 流式推送。
 	Stream bool
 	// StreamFields 非 nil 表示输出是结构化 JSON，但允许按路径白名单把字符串字段的增量
@@ -172,7 +171,8 @@ func buildCapabilityRepairPrompt(originalUser, lastRaw string, lastErr error) st
 }
 
 // ExecuteCapability 执行一次能力调用：检查可用性、渲染提示、记录用量元数据、调用模型并做解析与校验。
-// 解析或校验失败时会在同一超时预算内自动让模型按错误修正重试；传输失败不重试。
+// 解析或校验失败时会自动让模型按错误修正重试；传输失败不重试。
+// 超时由 LLMClient 按首个输出与增量空闲间隔控制，不再设整段响应的总时长上限。
 // 最终失败由调用方决定回退到模板文本还是规则决策，能力层不伪造成功结果。
 // 每次执行（含修复重试）只发出一颗 CapabilityEvent，供观测层统计真实模型参与度与回退。
 func ExecuteCapability[In any, Out any](ctx context.Context, c *LLMClient, spec CapabilitySpec[In, Out], in In) (out Out, err error) {
@@ -204,16 +204,6 @@ func ExecuteCapability[In any, Out any](ctx context.Context, c *LLMClient, spec 
 	}()
 	if c == nil || !c.Available() {
 		return out, errors.New("未配置大模型 API Key")
-	}
-	// 能力预算至少覆盖配置的单次调用超时，避免调大 ZXQ_LLM_TIMEOUT_SECONDS 后仍被默认值截断。
-	timeout := spec.Timeout
-	if c.cfg.Timeout > timeout {
-		timeout = c.cfg.Timeout
-	}
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
 	}
 	vars := map[string]any{}
 	if spec.BuildVars != nil {

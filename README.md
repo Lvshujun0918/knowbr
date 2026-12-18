@@ -292,7 +292,7 @@ cd ../server && go run .      # 后端会自动托管 ../web/dist，访问 http:
 | `ZXQ_LLM_API_KEY` | 空 | OpenAI 兼容接口密钥；留空时使用规则模板模式。未设置时也会读取 `OPENAI_API_KEY` |
 | `ZXQ_LLM_BASE_URL` | `https://api.openai.com/v1` | 模型服务地址，任何 OpenAI 兼容 Chat Completions 服务均可接入 |
 | `ZXQ_LLM_MODEL` | `gpt-4o-mini` | 模型名 |
-| `ZXQ_LLM_TIMEOUT_SECONDS` | `20` | 单次调用超时；超时后回退规则模式，遇到 429 或网关 5xx 会先退避重试两次；输出校验失败会自动修复重试一次。证据抽取、诊断核对等能力调用的总等待预算也会对齐该值（取能力默认值与它中的较大者） |
+| `ZXQ_LLM_TIMEOUT_SECONDS` | `20` | 流式调用等待首个输出与相邻增量间隔的上限，不限制整段流式响应总时长；超过该时间没有新输出即中断并回退规则模式。转发层忽略 stream 参数返回完整 JSON 时仍按单次调用总时长处理。遇到 429 或网关 5xx 会先退避重试两次；输出校验失败会自动修复重试一次 |
 | `ZXQ_LLM_MAX_TOKENS` | `0` | 单次回复输出上限；`0` 或留空表示不传。推理类模型请显式调大，否则思维链会占满额度、正文可能被截断 |
 | `ZXQ_LLM_DISABLED` | `false` | 设为 `true` 可强制关闭大模型（即使配置了密钥） |
 | `ZXQ_LLM_USER_AGENT` | `zhixingqiao-knowbr/1.0` | 声明调用方身份，便于服务端区分流量 |
