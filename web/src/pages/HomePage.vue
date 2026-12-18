@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { appState, ensureMeta } from '../state'
+import { vReveal } from '../directives/reveal'
 import ModeBadge from '../components/ModeBadge.vue'
 
 const meta = computed(() => appState.meta)
@@ -82,7 +83,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page page--home">
     <section class="hero">
       <div class="hero__main">
         <p class="hero__pill">
@@ -90,8 +91,12 @@ onMounted(() => {
           {{ meta?.course ?? '《人工智能基础（A）》' }}
         </p>
         <h1 class="hero__title">
-          {{ titleParts.brand }}
-          <span v-if="titleParts.sub" class="hero__title-accent">{{ titleParts.sub }}</span>
+          <span class="hero__title-line">
+            <span class="hero__title-brand">{{ titleParts.brand }}</span>
+          </span>
+          <span v-if="titleParts.sub" class="hero__title-line">
+            <span class="hero__title-accent">{{ titleParts.sub }}</span>
+          </span>
         </h1>
         <p class="hero__tagline">
           {{ meta?.tagline ?? '先看学生提交的实验材料找问题，逐级给提示，再用一道新情境题看是否真的弄懂。' }}
@@ -235,12 +240,12 @@ onMounted(() => {
     </section>
 
     <section class="home-section" aria-labelledby="features-title">
-      <header class="section-head">
+      <header class="section-head" v-reveal>
         <h2 id="features-title" class="section-title">它能做什么</h2>
         <p class="section-desc">围绕一份实验报告，完成诊断、分层辅导、迁移测试与学习反馈。</p>
       </header>
       <ul class="feature-grid">
-        <li v-for="f in features" :key="f.title" class="feature-item">
+        <li v-for="(f, i) in features" :key="f.title" class="feature-item" v-reveal="{ delay: i * 70 }">
           <UIcon :name="f.icon" class="feature-icon" aria-hidden="true" />
           <h3 class="feature-title">{{ f.title }}</h3>
           <p class="feature-desc">{{ f.desc }}</p>
@@ -249,12 +254,12 @@ onMounted(() => {
     </section>
 
     <section class="home-section" aria-labelledby="flow-title">
-      <header class="section-head">
+      <header class="section-head" v-reveal>
         <h2 id="flow-title" class="section-title">一轮完整的学习流程</h2>
         <p class="section-desc">从提交材料到学习反馈，五步走完一个闭环。</p>
       </header>
-      <ol class="flow">
-        <li v-for="(step, i) in meta?.steps ?? []" :key="step.key" class="flow__item">
+      <ol class="flow" v-reveal:line>
+        <li v-for="(step, i) in meta?.steps ?? []" :key="step.key" class="flow__item" v-reveal="{ delay: i * 80 }">
           <span class="flow__top">
             <span class="flow__num" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
             <span class="flow__icon" aria-hidden="true"><UIcon :name="stepIcon(step.key)" /></span>
@@ -266,21 +271,21 @@ onMounted(() => {
     </section>
 
     <section v-if="meta?.coverage" class="home-section" aria-labelledby="coverage-title">
-      <header class="section-head">
+      <header class="section-head" v-reveal>
         <h2 id="coverage-title" class="section-title">已覆盖的专项场景</h2>
         <p class="section-desc">{{ meta.coverage.note }}</p>
       </header>
       <div class="tag-row coverage-tags">
-        <span v-for="t in meta.coverage.taskTypes" :key="t.code" class="tag tag--category">{{ t.label }}</span>
+        <span v-for="(t, i) in meta.coverage.taskTypes" :key="t.code" class="tag tag--category" v-reveal="{ delay: i * 45 }">{{ t.label }}</span>
       </div>
     </section>
 
     <section class="home-cta" aria-labelledby="cta-title">
-      <img class="home-cta__mark" src="/favicon.svg?v=2" alt="" width="46" height="46" aria-hidden="true" />
-      <p class="home-cta__eyebrow">知行桥</p>
-      <h2 id="cta-title" class="section-title">从一份实验报告开始</h2>
-      <p class="section-desc">上传一份实验报告，走完诊断、辅导与迁移测试。</p>
-      <div class="hero__actions">
+      <img class="home-cta__mark" src="/favicon.svg?v=2" alt="" width="46" height="46" aria-hidden="true" v-reveal />
+      <p class="home-cta__eyebrow" v-reveal="{ delay: 70 }">知行桥</p>
+      <h2 id="cta-title" class="section-title" v-reveal="{ delay: 130 }">从一份实验报告开始</h2>
+      <p class="section-desc" v-reveal="{ delay: 190 }">上传一份实验报告，走完诊断、辅导与迁移测试。</p>
+      <div class="hero__actions" v-reveal="{ delay: 250 }">
         <UButton to="/app" color="primary" size="xl" icon="i-lucide-upload">
           上传报告，开始学习诊断
         </UButton>
