@@ -609,3 +609,33 @@ func TestAttachSimilarCasesRanksByText(t *testing.T) {
 		t.Errorf("最多返回 3 条，实际 %d", len(mem.Similar))
 	}
 }
+
+// 提示生成应使用检索到的报告片段作为依据，并允许引用报告里出现的数字。
+func TestGenerateHintWithLLMGroundsInRetrievedReport(t *testing.T) {
+	req, base := hintFixture()
+	req.Diagnosis.Claims = []Claim{{ID: "c1", KnowledgePoint: "指标口径", Status: ClaimPartial}}
+	req.LatestClaims = req.Diagnosis.Claims
+	req.Report = "模型对比表：ResNet-18 准确率 0.950，MobileNetV3 准确率 0.876。"
+	var body string
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body = string(raw)
+		_, _ = w.Write([]byte(chatJSON(t, map[string]string{
+			"targetClaimId":   "c1",
+			"targetKnowledge": "指标口径",
+			"content":         "报告里 ResNet-18 的准确率 0.950 是在哪个测试划分上得到的？",
+			"why":             "引导你核对指标来源。",
+		})))
+	})
+	defer srv.Close()
+	got, err := GenerateHintWithLLM(context.Background(), client, req, base)
+	if err != nil {
+		t.Fatalf("引用报告片段的提示不应被拦下：%v", err)
+	}
+	if !strings.Contains(body, "ResNet-18") {
+		t.Error("提示生成请求应带上检索到的报告片段")
+	}
+	if !strings.Contains(got.Content, "0.950") {
+		t.Errorf("提示正文应保留模型依据报告给出的内容，实际 %q", got.Content)
+	}
+}

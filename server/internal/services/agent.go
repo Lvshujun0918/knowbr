@@ -37,7 +37,8 @@ const (
 )
 
 // PermittedActions 返回当前状态下允许的动作集合，规则引擎的选择排第一。
-// 模型的自由只在这个集合内部：证据不足、迁移题待作答、流程结束属于硬约束，不开放选择。
+// 模型的自由只在这个集合内部：迁移题待作答、流程结束属于硬约束；
+// 材料缺口只作为提示中的提醒，不再阻止给出不依赖缺失数据的引导。
 func PermittedActions(in AgentInput, base AgentStep) []string {
 	if action := requestedActionOf(in); action != "" {
 		return []string{action}
@@ -217,15 +218,6 @@ func DecideNextAction(in AgentInput) AgentStep {
 		step.Action = AgentAdvanceTransfer
 		step.Reason = "当前已进入迁移测试阶段，需要生成一道与本次任务类型一致的新情境题。"
 
-	case len(missingRequired) > 0 && len(in.Hints) == 0:
-		// 关键约束：证据不足时拒绝直接给出三级示例，先要材料。
-		step.Action = AgentAskEvidence
-		step.Requires = missingRequired
-		step.Blocked = true
-		step.BlockedReason = fmt.Sprintf("缺少 %d 项必需证据（%s）。在补齐之前给出具体计算示例，会把示例里的数值误当成你实验的结果。",
-			len(missingRequired), strings.Join(firstN(missingRequired, 2), "、"))
-		step.Reason = fmt.Sprintf("材料完整性工具判定当前任务（%s）缺少必需证据；智能体决定先补齐证据，再决定提示等级。", content.TaskTypeLabel(taskType))
-
 	case in.HintState.NoProgressRounds >= 2:
 		step.Action = AgentEscalate
 		step.Reason = fmt.Sprintf("修正记录工具显示连续 %d 轮没有新增可核查的证据点，规则模式的提示已难以继续推进。", in.HintState.NoProgressRounds)
@@ -238,6 +230,10 @@ func DecideNextAction(in AgentInput) AgentStep {
 		if level > 3 {
 			level = 3
 		}
+		if len(missingRequired) > 0 {
+			// 材料缺口是提醒，不是阻塞：提示只给不依赖缺失数据的引导方向。
+			step.Requires = missingRequired
+		}
 		if repeated != nil {
 			// 记忆介入：同一误区此前出现过时，从最基础的观察方向重新开始，不再重复概念解释。
 			level = 1
@@ -247,6 +243,10 @@ func DecideNextAction(in AgentInput) AgentStep {
 		} else {
 			step.Reason = fmt.Sprintf("你已使用过 %d 级提示且尚未解决「%s」，按逐级加深的约定给出下一级提示。",
 				len(in.Hints), unresolved[0].KnowledgePoint)
+		}
+		if len(missingRequired) > 0 {
+			step.Reason = fmt.Sprintf("%s 材料完整性工具提示还缺少 %s，本轮提示不引用这些缺失的数值，所需材料可以继续补充。",
+				step.Reason, strings.Join(missingRequired, "、"))
 		}
 		step.Action = AgentGiveHint
 		step.SuggestHintLevel = level
@@ -275,8 +275,8 @@ func DecideNextAction(in AgentInput) AgentStep {
 	return step
 }
 
-// applyRequestedAction 把学生显式点击的动作并入规则决策：证据阻塞仍优先，
-// 其余情况按请求执行；动作标签、提示等级与可执行标记仍由规则引擎计算。
+// applyRequestedAction 把学生显式点击的动作并入规则决策：材料缺口不再阻塞提示，
+// 其余约束（迁移题作答状态、提示是否用完）仍优先；动作标签、提示等级与可执行标记由规则引擎计算。
 func applyRequestedAction(in AgentInput, step AgentStep) AgentStep {
 	req := requestedActionOf(in)
 	if req == "" {
@@ -284,16 +284,24 @@ func applyRequestedAction(in AgentInput, step AgentStep) AgentStep {
 	}
 	switch req {
 	case AgentGiveHint:
-		if step.Blocked || step.Action == AgentAskEvidence {
-			return step
-		}
+		// 学生明确点击提示时，材料缺口不再阻塞：缺少必需材料只是提醒，
+		// 提示本身只给不依赖缺失数值的观察方向或概念解释。
 		level := nextHintLevelForState(in)
 		if level == 0 {
 			return step
 		}
+		missing := requiredMissingEvidence(in.Diagnosis)
 		step.Action = AgentGiveHint
 		step.SuggestHintLevel = level
-		step.Reason = "学生主动请求提示；规则引擎按已经用过的提示与尚未解决的知识点，给出下一级引导方向。"
+		step.Blocked = false
+		step.BlockedReason = ""
+		if len(missing) > 0 {
+			step.Requires = missing
+			step.Reason = fmt.Sprintf("学生主动请求提示；当前材料还缺少 %s，本轮先给第 %d 级引导，不引用缺失的数值，所需材料仍可继续补充。", strings.Join(missing, "、"), level)
+		} else {
+			step.Requires = []string{}
+			step.Reason = "学生主动请求提示；规则引擎按已经用过的提示与尚未解决的知识点，给出下一级引导方向。"
+		}
 	case AgentAdvanceTransfer:
 		step.Action = AgentAdvanceTransfer
 		step.SuggestHintLevel = 0
@@ -719,6 +727,9 @@ func buildSingleShotFacts(in AgentInput, candidates []string) string {
 	}
 	facts.WriteString(fmt.Sprintf("已提交修正解释：%d 次\n", len(in.Revisions)))
 	facts.WriteString(fmt.Sprintf("连续无进展轮次：%d\n", in.HintState.NoProgressRounds))
+	if missing := requiredMissingEvidence(in.Diagnosis); len(missing) > 0 {
+		facts.WriteString("缺失的必需材料（提醒，不阻塞提示；不得编造这些材料里的数值或结论）：" + strings.Join(missing, "、") + "\n")
+	}
 	if in.HasTransfer {
 		facts.WriteString(fmt.Sprintf("迁移题：已生成，作答=%t\n", in.TransferAnswered))
 	} else {

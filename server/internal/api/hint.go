@@ -34,7 +34,11 @@ func (s *Server) buildHint(ctx context.Context, sess *models.Session, level int,
 		latestClaims = services.AnalyzeClaims(services.DiagnoseInput{Explanation: latestAnswer}, diag.TaskType, diag.Contradiction)
 	}
 
-	_, ev := s.sessionMaterialContext(sess)
+	mat, ev := s.sessionMaterialContext(sess)
+	report := ""
+	if mat != nil {
+		report = services.RetrieveReportExcerpt(mat.Markdown, hintSearchQuery(diag, latestAnswer, latestClaims), 3200)
+	}
 	req := services.HintRequest{
 		Level:              level,
 		Diagnosis:          diag,
@@ -47,6 +51,7 @@ func (s *Server) buildHint(ctx context.Context, sess *models.Session, level int,
 		LatestClaims:       latestClaims,
 		LogTail:            lastNonEmptyLine(sess.ExecutionLog),
 		Evidence:           ev,
+		Report:             report,
 	}
 	hint, newState, err := services.BuildHint(req)
 	if err != nil {
@@ -73,4 +78,21 @@ func (s *Server) buildHint(ctx context.Context, sess *models.Session, level int,
 		return hint, newState, nil
 	}
 	return enhanced, newState, nil
+}
+
+// hintSearchQuery 把诊断结论、缺失材料与最新主张拼成检索词，用于从报告中召回相关原文片段。
+func hintSearchQuery(diag services.Diagnosis, latestAnswer string, claims []services.Claim) string {
+	parts := []string{diag.TaskTypeLabel, diag.MainIssue, latestAnswer}
+	for _, k := range diag.Knowledge {
+		parts = append(parts, k.Name, k.Note)
+	}
+	for _, c := range claims {
+		parts = append(parts, c.KnowledgePoint, c.Quote, c.NextQuestion)
+	}
+	for _, need := range diag.EvidenceNeeds {
+		if !need.Present {
+			parts = append(parts, need.Name, need.Impact)
+		}
+	}
+	return strings.Join(parts, " ")
 }

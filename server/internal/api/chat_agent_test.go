@@ -145,3 +145,56 @@ func TestAgentRunsUnknownSession(t *testing.T) {
 		t.Errorf("错误码应为 NOT_FOUND，实际 %s", code)
 	}
 }
+
+const cloudComparisonReport = `# 地基云图六分类实验报告
+
+## 数据集
+
+本文基于 Cloud-ImVN1.0 公开数据集，该数据集包含 2,100 张六类云图图像。
+
+## 实验结果
+
+| 模型 | 准确率 |
+| --- | --- |
+| ResNet-18 | 0.950 |
+| MobileNetV3 | 0.876 |
+`
+
+// 回归：报告缺少混淆矩阵/按类指标时，点击一级提示仍应给出提示而不是被材料完整性挡住。
+func TestRequestedHintNotBlockedByMissingEvidence(t *testing.T) {
+	h, _ := newMaterialTestHandler(t)
+	_, sessionID := createChatSession(t, h, "cloud_report.md", cloudComparisonReport,
+		"本文基于 Cloud-ImVN1.0 公开数据集比较多种深度学习架构的性能，ResNet-18 准确率 0.950。")
+
+	rec, chat := do(t, h, http.MethodGet, "/api/sessions/"+sessionID+"/chat", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("读取会话失败：%d %s", rec.Code, rec.Body.String())
+	}
+	if got := digStr(t, chat, "session", "diagnosis", "taskType"); got != "classification_metrics" {
+		t.Fatalf("前置条件不成立：样例应诊断为分类任务，实际 %q", got)
+	}
+	needs := digList(t, chat, "session", "diagnosis", "evidenceNeeds")
+	missing := 0
+	for _, raw := range needs {
+		need, _ := raw.(map[string]any)
+		required, _ := need["required"].(bool)
+		present, _ := need["present"].(bool)
+		if required && !present {
+			missing++
+		}
+	}
+	if missing == 0 {
+		t.Fatal("前置条件不成立：样例应缺少必需材料")
+	}
+
+	rec, hinted := do(t, h, http.MethodPost, "/api/sessions/"+sessionID+"/chat/action", map[string]any{"action": "hint"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("请求一级提示失败：%d %s", rec.Code, rec.Body.String())
+	}
+	if action := digStr(t, hinted, "agent", "step", "action"); action != "give_hint" {
+		t.Errorf("缺少必需材料时请求提示仍应给出 give_hint，实际 %s", action)
+	}
+	if executed, _ := dig(hinted, "agent", "executed").(bool); !executed {
+		t.Error("提示动作应已执行")
+	}
+}

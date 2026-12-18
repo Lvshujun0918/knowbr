@@ -26,30 +26,52 @@ func agentInputFromDemo(t *testing.T) AgentInput {
 	}
 }
 
-// 证据不足时必须先要材料，并明确拒绝直接给出具体计算示例。
-func TestAgentAsksForEvidenceBeforeHinting(t *testing.T) {
+// 缺少必需材料只作提醒，不阻塞给出不依赖缺失数值的观察方向。
+func TestAgentGivesHintAndFlagsMissingEvidence(t *testing.T) {
 	in := agentInputFromDemo(t)
 	in.Diagnosis = Diagnose(DiagnoseInput{ExperimentTitle: "分类实验", Explanation: "我的模型准确率是 90%，效果怎么样？"})
 	in.Metrics = nil
 
 	step := DecideNextAction(in)
-	if step.Action != AgentAskEvidence {
-		t.Fatalf("证据不足时应先要材料，实际 %s（%s）", step.Action, step.Reason)
+	if step.Action != AgentGiveHint {
+		t.Fatalf("缺少材料时仍应先给一级观察方向，实际 %s（%s）", step.Action, step.Reason)
 	}
-	if !step.Blocked || step.BlockedReason == "" {
-		t.Error("应当标记为阻塞，并说明为什么不能给示例")
+	if step.Blocked {
+		t.Error("材料缺口不应阻塞提示")
 	}
-	if step.CanAct {
-		t.Error("阻塞状态下不应有可执行的自动动作")
+	if step.SuggestHintLevel != 1 {
+		t.Errorf("首次提示应为一级，实际 %d", step.SuggestHintLevel)
 	}
 	if len(step.Requires) == 0 {
-		t.Error("必须列出需要补充的具体材料")
+		t.Error("应在 requires 中保留需要补充的材料提醒")
 	}
-	if step.SuggestHintLevel != 0 {
-		t.Errorf("不该同时给出提示等级，实际 %d", step.SuggestHintLevel)
+	if !strings.Contains(step.Reason, "缺少") {
+		t.Errorf("理由应提示材料缺口，实际 %q", step.Reason)
+	}
+	if !step.CanAct {
+		t.Error("给出提示属于可执行动作")
 	}
 	if len(step.Plan) == 0 || step.Plan[1].Status != "done" {
 		t.Error("计划应记录已完成诊断")
+	}
+}
+
+// 学生明确点击一级提示时，材料缺口不能把动作挡回 ask_evidence。
+func TestAgentRequestedHintNotBlockedByMissingEvidence(t *testing.T) {
+	in := agentInputFromDemo(t)
+	in.Diagnosis = Diagnose(DiagnoseInput{ExperimentTitle: "分类实验", Explanation: "我的模型准确率是 90%，效果怎么样？"})
+	in.Metrics = nil
+	in.RequestedAction = AgentGiveHint
+
+	step := DecideNextAction(in)
+	if step.Action != AgentGiveHint || step.SuggestHintLevel != 1 {
+		t.Fatalf("请求一级提示应返回 give_hint/1，实际 %s/%d（%s）", step.Action, step.SuggestHintLevel, step.Reason)
+	}
+	if step.Blocked || !step.CanAct {
+		t.Error("请求提示时不应被材料缺口阻塞")
+	}
+	if len(step.Requires) == 0 {
+		t.Error("应保留材料缺口提醒")
 	}
 }
 

@@ -35,6 +35,9 @@ type HintRequest struct {
 	LogTail            string
 	// Evidence 是当前报告的证据卡，供模型基于原文锚点生成提示。
 	Evidence *EvidenceCard
+	// Report 是按诊断与学生回答从报告中检索出的相关原文片段（轻量 RAG），
+	// 让提示可以落在学生自己的材料上，而不是因为缺少某些必需材料就拒绝给出。
+	Report string
 }
 
 // BuildHint 生成指定等级的提示，并推进提示状态。
@@ -58,18 +61,7 @@ func BuildHint(req HintRequest) (models.Hint, models.HintState, error) {
 		req.TaskType = req.Diagnosis.TaskType
 	}
 
-	archetype, ok := archetypeByCode(req.Diagnosis.PrimaryArchetype)
-	socratic := true
-	var body string
-	switch {
-	case ok && archetype.DirectTroubleshooting:
-		socratic = false
-		body = pickHint(archetype.Hints, req.Level)
-	case ok:
-		body = pickHint(archetype.Hints, req.Level)
-	default:
-		body = fallbackHint(req.Level, req.Metrics, req.TaskType)
-	}
+	body, socratic, matched := hintBodyFor(req)
 
 	// 依据学生回答调整：已掌握的部分不再重复追问，只处理仍未解决的一点。
 	// 有修正记录时以最新回答为准，否则回到诊断阶段的主张分析。
@@ -78,10 +70,13 @@ func BuildHint(req HintRequest) (models.Hint, models.HintState, error) {
 		body = lead + "\n" + body
 	}
 	// 没有命中内置规则时，一级提示直接抛出针对该知识点的问题，而不是通用引导。
-	if !ok && req.Level == 1 && targetQuestion != "" {
+	if !matched && req.Level == 1 && targetQuestion != "" {
 		body = lead + "\n" + targetQuestion + "\n" + fallbackHint(req.Level, req.Metrics, req.TaskType)
 	}
 	if note := personalNote(req); note != "" {
+		body = body + "\n" + note
+	}
+	if note := missingEvidenceNote(req.Level, req.Diagnosis); note != "" {
 		body = body + "\n" + note
 	}
 
@@ -155,6 +150,25 @@ func hintReason(req HintRequest, target string) string {
 		parts = append(parts, "任务类型："+content.TaskTypeLabel(req.TaskType))
 	}
 	return strings.Join(parts, "；") + "。"
+}
+
+// hintBodyFor 选择提示底稿：命中典型误区时用其分层模板，否则退回任务级引导。
+// 模板提到混淆矩阵但材料里并没有矩阵时，改用不带矩阵前提的任务级引导，
+// 避免提示要求学生观察一份不存在的矩阵。
+func hintBodyFor(req HintRequest) (body string, socratic, matched bool) {
+	archetype, ok := archetypeByCode(req.Diagnosis.PrimaryArchetype)
+	switch {
+	case ok && archetype.DirectTroubleshooting:
+		return pickHint(archetype.Hints, req.Level), false, true
+	case ok:
+		body = pickHint(archetype.Hints, req.Level)
+		if req.Metrics == nil && !req.Diagnosis.Completeness.HaveMatrix && strings.Contains(body, "混淆矩阵") {
+			return fallbackHint(req.Level, req.Metrics, req.TaskType), true, true
+		}
+		return body, true, true
+	default:
+		return fallbackHint(req.Level, req.Metrics, req.TaskType), true, false
+	}
 }
 
 func pickHint(h content.HintSet, level int) string {
@@ -263,6 +277,24 @@ func personalNote(req HintRequest) string {
 	return "（引用你提交的数据：" + strings.Join(parts, "；") + "）"
 }
 
+// missingEvidenceNote 说明当前材料还缺什么，并强调提示没有引用缺失的数值。
+// 材料缺口只作提醒，不阻止给出观察方向或概念解释。
+func missingEvidenceNote(level int, diag Diagnosis) string {
+	missing := requiredMissingEvidence(diag)
+	if len(missing) == 0 {
+		return ""
+	}
+	names := strings.Join(missing, "、")
+	switch level {
+	case 1:
+		return fmt.Sprintf("（当前材料还缺少「%s」，这条提示只给不依赖这些数据的观察方向。）", names)
+	case 2:
+		return fmt.Sprintf("（当前材料还缺少「%s」，先理清概念联系；补齐后可以再用你的数据核对。）", names)
+	default:
+		return fmt.Sprintf("（当前材料还缺少「%s」，下面的局部示例只是同类例子，不是你的实验结果；补齐后再替换成你的数据。）", names)
+	}
+}
+
 func archetypeByCode(code string) (content.Archetype, bool) {
 	for _, a := range content.Archetypes {
 		if a.Code == code {
@@ -363,6 +395,9 @@ func buildHintFacts(req HintRequest, base models.Hint) string {
 		fmt.Fprintf(&facts, "命中的典型误区：%s\n", archetype.Name)
 	}
 	fmt.Fprintf(&facts, "规则引擎给出的结论：%s\n", req.Diagnosis.MainIssue)
+	if missing := requiredMissingEvidence(req.Diagnosis); len(missing) > 0 {
+		fmt.Fprintf(&facts, "当前缺少的必需材料（只作提醒，不因此拒绝提示；不得编造这些材料里的数值或结论）：%s\n", strings.Join(missing, "、"))
+	}
 	if req.Metrics != nil {
 		fmt.Fprintf(&facts, "程序算出的指标：总样本 %.0f，正确 %.0f，整体准确率 %.3f，宏平均 F1 %.3f\n",
 			req.Metrics.Total, req.Metrics.Correct, req.Metrics.Accuracy, req.Metrics.MacroF1)
@@ -379,6 +414,9 @@ func buildHintFacts(req HintRequest, base models.Hint) string {
 	}
 	if req.Evidence != nil {
 		fmt.Fprintf(&facts, "报告证据卡：\n%s\n", truncate(EvidenceCardPromptText(*req.Evidence), 1400))
+	}
+	if strings.TrimSpace(req.Report) != "" {
+		fmt.Fprintf(&facts, "从学生报告中检索到的相关片段（可据此把提示落到学生自己的材料上）：\n%s\n", truncate(req.Report, 1600))
 	}
 	fmt.Fprintf(&facts, "规则模板当前文本（内容底稿，不要新增结论）：\n%s\n", base.Content)
 	return facts.String()
@@ -489,6 +527,9 @@ func GenerateHintWithLLM(ctx context.Context, c *LLMClient, req HintRequest, bas
 	}
 	result := base
 	result.Content = strings.TrimSpace(out.Content)
+	if note := missingEvidenceNote(req.Level, req.Diagnosis); note != "" && !strings.Contains(result.Content, "缺少") {
+		result.Content += "\n" + note
+	}
 	if why := strings.TrimSpace(out.Why); why != "" {
 		result.Why = truncate(why, 180)
 	}
@@ -533,22 +574,28 @@ func (c *LLMClient) EnhanceHint(ctx context.Context, req HintRequest, base model
 func hintAllowedNumbers(req HintRequest) map[string]bool {
 	in := DiagnoseInput{Explanation: req.LatestAnswer}
 	allowed := allowedNumbers(req.Diagnosis, in)
+	addTextNumbers := func(text string) {
+		for _, m := range numberPatternLLM.FindAllString(text, -1) {
+			addNumberVariants(allowed, m)
+		}
+	}
 	if req.Evidence != nil {
-		for _, text := range append([]string{req.Evidence.Goal, req.Evidence.CoreClaim, req.Evidence.Method, req.Evidence.Data}, req.Evidence.NumericFacts...) {
-			for _, m := range numberPatternLLM.FindAllString(text, -1) {
-				allowed[m] = true
-			}
+		addTextNumbers(req.Evidence.Goal)
+		addTextNumbers(req.Evidence.CoreClaim)
+		addTextNumbers(req.Evidence.Method)
+		addTextNumbers(req.Evidence.Data)
+		for _, f := range req.Evidence.NumericFacts {
+			addTextNumbers(f)
 		}
 		for _, kr := range req.Evidence.KeyResults {
-			for _, m := range numberPatternLLM.FindAllString(kr.Label+" "+kr.Value+" "+kr.Quote, -1) {
-				allowed[m] = true
-			}
+			addTextNumbers(kr.Label + " " + kr.Value + " " + kr.Quote)
 		}
 		for _, cl := range req.Evidence.Claims {
-			for _, m := range numberPatternLLM.FindAllString(cl.Text+" "+cl.Quote, -1) {
-				allowed[m] = true
-			}
+			addTextNumbers(cl.Text + " " + cl.Quote)
 		}
+	}
+	if strings.TrimSpace(req.Report) != "" {
+		addTextNumbers(req.Report)
 	}
 	if req.Metrics != nil {
 		add := func(v float64) {

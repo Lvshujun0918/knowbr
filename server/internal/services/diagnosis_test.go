@@ -351,4 +351,7 @@ func TestHintWithoutMatrixDoesNotInventNumbers(t *testing.T) {
 	if hint.Content == "" {
 		t.Error("提示内容不能为空")
 	}
+	if !strings.Contains(hint.Content, "缺少") {
+		t.Errorf("缺少必需材料时提示应说明缺口但不拒绝回答：%s", hint.Content)
+	}
 }
