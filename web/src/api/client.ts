@@ -74,7 +74,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getMeta: () => request<MetaResponse>('/api/meta'),
 
-  createDemoMaterial: () => request<MaterialResponse>('/api/demo/materials', { method: 'POST', body: '{}' }),
+  createDemoMaterial: (demo: DemoReport = 'rnn') =>
+    request<MaterialResponse>(`/api/demo/materials${demoQuery(demo)}`, { method: 'POST', body: '{}' }),
 
   // 上传报告材料（MinerU 外部解析）与两页对话流程
   createMaterialFile: (file: File, title = '') => {
@@ -133,7 +134,13 @@ export const api = {
     }),
 }
 
-export const demoReportUrl = '/api/demo/report.pdf'
+export type DemoReport = 'rnn' | 'classification'
+
+function demoQuery(demo: DemoReport): string {
+  return demo === 'classification' ? '?case=classification' : ''
+}
+
+export const demoReportUrl = (demo: DemoReport) => `/api/demo/report.pdf${demoQuery(demo)}`
 
 /** 导出下载地址（浏览器直接触发下载）。 */
 export function exportUrl(id: string, format: 'md' | 'txt'): string {

@@ -34,8 +34,11 @@ const composerMode = ref<'ask' | 'revision'>('ask')
 const transferAnswers = reactive<Record<number, string>>({})
 const listRef = ref<HTMLDivElement | null>(null)
 
-const DEMO_STARTER =
-  '我认为 LSTM 的训练损失从 1.72 平稳下降到 1.42，说明训练稳定、梯度裁剪有效，模型可以直接用于任意长度的文本生成。'
+const demoStarter = computed(() =>
+  session.value?.material?.sourceName === 'classification-report.pdf'
+    ? '我的模型准确率达到 90%，所以我认为模型效果很好，可以直接用来分派报修工单了。'
+    : '我认为 LSTM 的训练损失从 1.72 平稳下降到 1.42，说明训练稳定、梯度裁剪有效，模型可以直接用于任意长度的文本生成。',
+)
 
 const inline = (text: string | undefined | null): string => renderReportInline(text ?? '')
 const rich = (text: string | undefined | null): string => renderReportText(text ?? '')
@@ -455,7 +458,7 @@ watch(
               <strong>演示提示</strong>
               <p>可以点击右侧填入一条示例解释，再发送查看诊断与追问。</p>
             </div>
-            <UButton type="button" color="neutral" variant="outline" size="sm" icon="i-lucide-sparkles" @click="input = DEMO_STARTER">
+            <UButton type="button" color="neutral" variant="outline" size="sm" icon="i-lucide-sparkles" @click="input = demoStarter">
               填入演示回答
             </UButton>
           </div>
