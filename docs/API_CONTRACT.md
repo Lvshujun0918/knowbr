@@ -46,7 +46,7 @@
 返回：`{ ok: true, material: Material }`，其中 `material.isDemo = true`、`material.status = "parsed"`、`parseSource = "builtin-demo"`。
 
 ### GET /api/demo/report.pdf
-返回 `Content-Type: application/pdf` 的演示 PDF 原文，`Content-Disposition: inline; filename="sky-lab5-report.pdf"`，用于页面内「查看内置 PDF」。
+返回 `Content-Type: application/pdf` 的演示 PDF 原文，`Content-Disposition: inline; filename="demo-report.pdf"`，用于页面内「查看内置 PDF」。
 
 ## 3. 材料上传与解析
 

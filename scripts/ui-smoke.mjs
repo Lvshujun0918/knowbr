@@ -164,7 +164,7 @@ try {
   // 1. 首页
   await view.navigate(`${base}/`);
   check("首页加载", await waitFor(`document.body.innerText.includes("知行桥")`));
-  check("首页展示覆盖范围面板", await contains("已覆盖的场景"));
+  check("首页展示覆盖范围面板", await contains("已覆盖的专项场景"));
   const coverageTags = await js(`document.querySelectorAll('.coverage-tags .tag').length`);
   check("覆盖范围标签来自服务端", coverageTags >= 3, `${coverageTags} 个标签`);
   check("首页已移除旧版填表入口", !(await contains("旧版填表")));

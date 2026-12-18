@@ -267,7 +267,7 @@ onMounted(() => {
 
     <section v-if="meta?.coverage" class="home-section" aria-labelledby="coverage-title">
       <header class="section-head">
-        <h2 id="coverage-title" class="section-title">已覆盖的场景</h2>
+        <h2 id="coverage-title" class="section-title">已覆盖的专项场景</h2>
         <p class="section-desc">{{ meta.coverage.note }}</p>
       </header>
       <div class="tag-row coverage-tags">

@@ -160,7 +160,7 @@ onBeforeUnmount(stopPolling)
       <span class="spinner" aria-hidden="true"></span>
       <div>
         <h2 class="card__title">正在载入内置演示报告…</h2>
-        <p class="card__desc">使用预置的人机 A Lab5 实验报告 PDF 与解析结果，稍候会自动显示证据卡。</p>
+        <p class="card__desc">使用预置的 RNN 序列建模实验报告 PDF 与解析结果，稍候会自动显示证据卡。</p>
       </div>
     </section>
 
@@ -196,7 +196,7 @@ onBeforeUnmount(stopPolling)
 
     <template v-else>
       <AlertBox v-if="isDemo" kind="info" title="演示模式">
-        当前载入的是系统内置演示 PDF（浙大人机 A Lab5 实验报告），用于直接体验解析结果、证据卡与对话式学习。
+        当前载入的是系统内置演示 PDF（RNN 序列建模实验报告样例），用于直接体验解析结果、证据卡与对话式学习。
       </AlertBox>
 
       <section class="card material-status">

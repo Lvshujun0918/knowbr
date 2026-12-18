@@ -6,8 +6,7 @@ disp-header-left: false
 disp-header-right: false
 disp-header-center: true
 indent: true
-author: "沈可言"
-stu-number: "3250104423"
+author: "匿名作者"
 date: "2026-05-29"
 output: pdf_document
 listings: true

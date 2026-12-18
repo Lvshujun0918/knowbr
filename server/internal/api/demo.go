@@ -21,8 +21,8 @@ var builtinDemoMarkdown string
 
 const (
 	builtinDemoTitle      = "基于字符级循环神经网络 LSTM 与 Vanilla RNN 的对比研究"
-	builtinDemoSourceName = "浙大人机A_sky_lab5_report.pdf"
-	builtinDemoNotice     = "这是系统内置的演示 PDF（浙大人机 A Lab5 实验报告样例），仅用于演示解析、证据卡与对话流程，不代表平台对学习成效的测量。"
+	builtinDemoSourceName = "rnn-lstm-vs-vanilla-rnn.pdf"
+	builtinDemoNotice     = "这是系统内置的演示 PDF（RNN 序列建模实验报告样例），仅用于演示解析、证据卡与对话流程，不代表平台对学习成效的测量。"
 )
 
 // CreateDemoMaterial 处理 POST /api/demo/materials：
@@ -50,7 +50,7 @@ func (s *Server) CreateDemoMaterial(c *gin.Context) {
 
 // DemoReportPDF 处理 GET /api/demo/report.pdf：输出内置演示 PDF，供页面打开查看。
 func (s *Server) DemoReportPDF(c *gin.Context) {
-	c.Header("Content-Disposition", `inline; filename="sky-lab5-report.pdf"`)
+	c.Header("Content-Disposition", `inline; filename="demo-report.pdf"`)
 	c.Data(http.StatusOK, "application/pdf", builtinDemoPDF)
 }
 
