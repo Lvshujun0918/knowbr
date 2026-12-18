@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"knowbr/server/internal/content"
 	"knowbr/server/internal/models"
@@ -784,8 +783,9 @@ func truncate(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// askMaxRunes 限制回答长度：助教回答要短，太长就变成讲义。
-const askMaxRunes = 600
+// askMaxRunes 是提示词中建议的单次回答字数上限；校验通过的完整回答不再在后端截断，
+// 避免流式预览完整而最终消息被截成省略号。
+const askMaxRunes = 1200
 
 // ErrOutOfScope 表示问题超出当前实验任务范围，应直接告知学生，而不是硬答。
 var ErrOutOfScope = errors.New("这个问题超出本次实验的任务范围，请先回到当前实验的知识点")
@@ -918,11 +918,7 @@ func (c *LLMClient) AnswerQuestion(ctx context.Context, req AskRequest) (string,
 	if err != nil {
 		return "", err
 	}
-	answer := out.Answer
-	if utf8.RuneCountInString(answer) > askMaxRunes+80 {
-		answer = truncate(answer, askMaxRunes)
-	}
-	return answer, nil
+	return out.Answer, nil
 }
 
 // askAllowedNumbers 汇总回答里允许出现的数字：学生材料、诊断证据与程序指标。
