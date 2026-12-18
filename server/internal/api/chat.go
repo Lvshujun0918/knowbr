@@ -304,27 +304,47 @@ func (s *Server) answerChatQuestion(ctx context.Context, sess *models.Session, q
 	if mat != nil {
 		report = services.RetrieveReportExcerpt(mat.Markdown, question, 4000)
 	}
-	if !s.llm.Available() {
-		return ruleAnswerQuestion(report, ev, question), nil
+	var transfer services.TransferState
+	transferInProgress := false
+	if t, ok := decodeJSON[services.TransferState](sess.TransferJSON); ok && t.ItemID != "" && !t.Answered {
+		transfer = t
+		transferInProgress = true
 	}
-	services.ReportProgress(ctx, "answer", "正在根据报告内容组织回答…")
-	return s.llm.AnswerQuestion(ctx, services.AskRequest{
-		Question:    question,
-		TaskType:    diag.TaskType,
-		Diagnosis:   diag,
-		Metrics:     metricsPtr(metrics),
-		Hints:       hints,
-		Revisions:   revisions,
-		Title:       sess.ExperimentTitle,
-		Goal:        sess.ExperimentGoal,
-		Dataset:     sess.DatasetDescription,
-		ModelName:   sess.ModelName,
-		Log:         sess.ExecutionLog,
-		Explanation: sess.StudentInitialExplanation,
-		StudentQ:    sess.StudentQuestion,
-		Report:      report,
-		Evidence:    ev,
-	})
+	var answer string
+	var err error
+	if !s.llm.Available() {
+		answer = ruleAnswerQuestion(report, ev, question)
+	} else {
+		services.ReportProgress(ctx, "answer", "正在根据报告内容组织回答…")
+		answer, err = s.llm.AnswerQuestion(ctx, services.AskRequest{
+			Question:           question,
+			TaskType:           diag.TaskType,
+			Diagnosis:          diag,
+			Metrics:            metricsPtr(metrics),
+			Hints:              hints,
+			Revisions:          revisions,
+			Title:              sess.ExperimentTitle,
+			Goal:               sess.ExperimentGoal,
+			Dataset:            sess.DatasetDescription,
+			ModelName:          sess.ModelName,
+			Log:                sess.ExecutionLog,
+			Explanation:        sess.StudentInitialExplanation,
+			StudentQ:           sess.StudentQuestion,
+			Report:             report,
+			Evidence:           ev,
+			TransferInProgress: transferInProgress,
+		})
+		if err != nil {
+			return "", err
+		}
+	}
+	if transferInProgress && services.AnswerLeaksTransferReference(answer, transfer) {
+		s.recordGuardrailRun(sess.ID, "guard_transfer_leak", "拦截迁移题答案", "报告问答输出与隐藏参考答案高度相似，已改为引导自主作答", map[string]any{
+			"similarity": services.TransferLeakSimilarity(answer, transfer),
+		})
+		return services.TransferGuardMessage, nil
+	}
+	return answer, nil
 }
 
 // ruleAnswerQuestion 在未配置大模型时给出诚实的降级回答：只摘录报告证据，不自由组织结论。
@@ -362,10 +382,11 @@ func (s *Server) PostChatAction(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Action  string                     `json:"action"`
-		Content string                     `json:"content"`
-		Answer  string                     `json:"answer"`
-		Process *models.AnswerProcessInput `json:"process"`
+		Action    string                     `json:"action"`
+		Content   string                     `json:"content"`
+		Answer    string                     `json:"answer"`
+		Rationale string                     `json:"rationale"`
+		Process   *models.AnswerProcessInput `json:"process"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, 400, "BAD_JSON", "请求格式不正确。", err.Error())
@@ -380,7 +401,7 @@ func (s *Server) PostChatAction(c *gin.Context) {
 	case "transfer":
 		s.chatActionTransfer(c, sess)
 	case "transfer_answer":
-		s.chatActionTransferAnswer(c, sess, body.Answer, body.Process)
+		s.chatActionTransferAnswer(c, sess, body.Answer, body.Rationale, body.Process)
 	case "complete":
 		s.chatActionComplete(c, sess)
 	default:
@@ -566,14 +587,19 @@ func (s *Server) generateOrLoadTransfer(ctx context.Context, sess *models.Sessio
 	return state, nil
 }
 
-func (s *Server) chatActionTransferAnswer(c *gin.Context, sess *models.Session, answer string, process *models.AnswerProcessInput) {
+func (s *Server) chatActionTransferAnswer(c *gin.Context, sess *models.Session, answer, rationale string, process *models.AnswerProcessInput) {
 	answer = strings.TrimSpace(answer)
+	rationale = strings.TrimSpace(rationale)
 	if answer == "" {
 		fail(c, 400, "ANSWER_EMPTY", "请先写下你的答案再提交；参考答案会在提交之后显示。", "")
 		return
 	}
 	if utf8.RuneCountInString(answer) > chatQuestionMaxRunes {
 		fail(c, 400, "ANSWER_TOO_LONG", "答案请控制在 2000 字以内。", "")
+		return
+	}
+	if utf8.RuneCountInString(rationale) > 300 {
+		fail(c, 400, "RATIONALE_TOO_LONG", "作答理由请控制在 300 字以内。", "")
 		return
 	}
 	current, ok := decodeJSON[services.TransferState](sess.TransferJSON)
@@ -601,12 +627,17 @@ func (s *Server) chatActionTransferAnswer(c *gin.Context, sess *models.Session, 
 		return
 	}
 	scored.Completed = false
+	scored.Rationale = rationale
 	revealed := services.RevealReference(scored)
 	sess.TransferJSON = encodeJSON(revealed)
 	sess.TransferScore = revealed.Score
 	sess.Status = models.StatusTransfer
 	sess.UpdatedAt = time.Now().UTC()
-	s.appendAnswerProcess(sess, "transfer_answer", answer, process)
+	processContent := answer
+	if rationale != "" {
+		processContent = answer + "\n" + rationale
+	}
+	s.appendAnswerProcess(sess, "transfer_answer", processContent, process)
 	if _, err := s.addChatMessage(sess.ID, models.ChatRoleUser, models.ChatKindText, "我的迁移题回答："+answer, nil); err != nil {
 		fail(c, 500, "INTERNAL", "保存答案失败："+err.Error(), "")
 		return

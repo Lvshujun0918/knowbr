@@ -809,6 +809,8 @@ type AskRequest struct {
 	// 旧的手动填表流程保持为空。回答中的数字仍须在材料、报告或程序结果中出现。
 	Report   string
 	Evidence *EvidenceCard
+	// TransferInProgress 表示当前处于迁移测试且尚未作答，用于约束问答直接给出迁移题答案。
+	TransferInProgress bool
 }
 
 type answerCapOut struct {
@@ -885,6 +887,9 @@ func buildAskFacts(req AskRequest) string {
 	}
 	if len(req.Revisions) > 0 {
 		fmt.Fprintf(&facts, "学生最近一次修正解释：%s\n", truncate(req.Revisions[len(req.Revisions)-1].Content, 400))
+	}
+	if req.TransferInProgress {
+		facts.WriteString("当前处于迁移测试阶段：如果学生的提问是在索要当前迁移题的答案、完整解答或让你代替作答，请只给思考方向或检查要点，不要直接给出完整解答。\n")
 	}
 	fmt.Fprintf(&facts, "学生现在的问题：%s\n", strings.TrimSpace(req.Question))
 	return facts.String()

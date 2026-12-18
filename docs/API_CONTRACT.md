@@ -141,9 +141,9 @@ data: {"ok":true,...}
 | action | 额外字段 | 行为 |
 |---|---|---|
 | `hint` | 无 | 给出下一级提示（最多 3 级，逐级追问） |
-| `revision` | `content` | 记录修正解释并返回修正反馈 |
+| `revision` | `content`、可选 `process` | 记录修正解释并返回修正反馈；`process` 可带输入时长/粘贴情况 |
 | `transfer` | 无 | 按当前任务类型与问题生成迁移题（已生成则复用） |
-| `transfer_answer` | `answer` | 提交迁移题答案；作答前不返回参考答案，提交后评分并返回参考答案 |
+| `transfer_answer` | `answer`、可选 `rationale`、可选 `process` | 提交迁移题答案与一句话作答理由；作答前不返回参考答案，提交后评分并返回参考答案 |
 | `complete` | 无 | 生成学习摘要与 Markdown 文本 |
 
 返回：`{ ok: true, session: Session, messages: ChatMessage[], agent: { step: AgentStep, executed: boolean, note: string, fallbacks: AgentFallback[], usage: TokenUsage } }`。
@@ -155,10 +155,11 @@ data: {"ok":true,...}
 - 首条对话由 `diagnosis.analyze` 基于证据卡锚点重新核对学生主张，回写 `claims`、类别、主要问题与下一步。
 - `hint` 由 `hint.generate` 在三级策略约束下选择目标知识点并生成提示；`revision` 由 `revision.assess` 判断 progress 与缺口（连续无进展计数与教师介入阈值仍由程序维护）。
 - `transfer` 由 `transfer.generate` 生成新情境题、评分维度与参考答案（相似度去重，失败回退规则题库）；`transfer_answer` 由 `transfer.score` 逐维评分（失败回退维度要点词规则评分）；作答前 `referenceAnswer`/`expectedPoints` 不返回前端。
-- 所有模型能力调用（含失败）以 `kind=capability`、`engine=llm`、`action` 为能力动作（`extract_evidence`/`analyze_diagnosis`/`generate_hint`/`assess_revision`/`generate_transfer`/`score_transfer`/`enhance_summary` 等）写入 `agent_runs`，带 promptId/version、耗时与 token。错误按统一错误信封返回（如未作答先请求参考答案会被拒绝）。
+- 所有模型能力调用（含失败）以 `kind=capability`、`engine=llm`、`action` 为能力动作（`extract_evidence`/`analyze_diagnosis`/`generate_hint`/`assess_revision`/`generate_transfer`/`score_transfer`/`answer_question`/`enhance_summary` 等）写入 `agent_runs`，带 promptId/version、耗时与 token。错误按统一错误信封返回（如未作答先请求参考答案会被拒绝）。
+- 迁移测试进行中，报告问答会收到禁止直接给当前迁移题答案的提示；若模型回答与隐藏参考答案高度相似，程序将拦截并改为自主作答引导，同时以 `kind=guardrail`、`action=guard_transfer_leak` 写入 `agent_runs`。
 
 ### GET /api/sessions/:id/agent/runs?limit=20
-返回该会话最近的智能体运行记录：`{ ok: true, runs: AgentRun[] }`，`limit` 上限 100。每条 `AgentRun` 包含 `kind`（`decision|capability`）、`traceId`、`engine`、`engineLabel`、`decidedBy`、`action`、`actionLabel`、`durationMs`、`promptTokens`、`completionTokens`、`totalTokens`、`fallbacks`、`fallbackReason`、`toolCalls`、`decision`、`actionExecuted`、`actionNote`、`promptId`、`promptVersion`。查询某会话时返回决策运行与该会话内的模型能力运行（材料上传阶段的证据抽取以材料 ID 记录）。教师视图的 `agentQuality` 与记录行的 `lastRun` 来自同一份记录。
+返回该会话最近的智能体运行记录：`{ ok: true, runs: AgentRun[] }`，`limit` 上限 100。每条 `AgentRun` 包含 `kind`（`decision|capability|guardrail`）、`traceId`、`engine`、`engineLabel`、`decidedBy`、`action`、`actionLabel`、`durationMs`、`promptTokens`、`completionTokens`、`totalTokens`、`fallbacks`、`fallbackReason`、`toolCalls`、`decision`、`actionExecuted`、`actionNote`、`promptId`、`promptVersion`。查询某会话时返回决策运行与该会话内的模型能力运行（材料上传阶段的证据抽取以材料 ID 记录）。教师视图的 `agentQuality` 与记录行的 `lastRun` 来自同一份记录。
 
 ### GET /api/sessions/:id/export?format=md|txt&download=1
 导出当前学习摘要；`format` 默认 `md`，`download=1` 时带附件下载头。前端通过 SSE 等待摘要生成后再用 Blob 触发下载；不带 `Accept: text/event-stream` 时仍直接返回文件正文。
@@ -176,7 +177,7 @@ data: {"ok":true,...}
   "experiment": { "experimentTitle","experimentGoal","datasetDescription","modelName","codeSnippet","executionLog","classLabels","metricsText","studentInitialExplanation","question" },
   "diagnosis": Diagnosis, "hints": [Hint], "hintState": HintState, "revisions": [Revision],
   "transfer": TransferState | null, "summary": Summary | null,
-  "mainIssue": "…", "teacherSummary": "…", "teacherReview": { "verdict","verdictLabel","note","updatedAt" }
+  "mainIssue": "…", "teacherSummary": "…", "teacherReview": { "verdict","verdictLabel","note","oralChecked","oralNote","updatedAt" }
 }
 ```
 
@@ -190,11 +191,12 @@ data: {"ok":true,...}
 ```json
 {
   "ok": true,
-  "records": [ { "record": RecordDTO, "mainIssue": "…", "hintLevels": [1], "summary": "…", "intervention": false, "lastRun": null } ],
+  "records": [ { "record": RecordDTO, "mainIssue": "…", "hintLevels": [1], "summary": "…", "intervention": false, "lastRun": null, "processTraces": [ { "kind": "revision", "contentRunes": 120, "elapsedMs": 4000, "inputEvents": 2, "pasteCount": 1, "pastedChars": 80, "signals": ["…"], "createdAt": "…" } ], "verificationQuestions": ["…"], "transferRationale": "…", "guardrails": [ { "kind": "guardrail|fallback", "actionLabel": "…", "reason": "…", "createdAt": "…" } ] } ],
   "commonIssues": [ { "code": "…", "label": "…", "count": 1, "recordIds": ["…"] } ],
   "byTaskType": [ { "code": "…", "label": "…", "records": 1, "demo": 1, "hintUsed": 0, "avgTopHintLevel": 1, "transferScored": 0, "avgTransferRate": 0, "intervention": 0, "reviewed": 0 } ],
   "transferChecks": [ { "recordId": "…", "title": "…", "taskType": "…", "taskTypeLabel": "…", "familyLabel": "…", "source": "…", "sourceLabel": "…", "selectionReason": "…", "dedupNote": "…", "similarityMax": 0, "threshold": 0.45, "duplicate": false, "answered": false } ],
   "counts": { "total": 1, "real": 0, "demo": 1 },
+  "reviewConsistency": { "reviewed": 0, "agree": 0, "partly": 0, "disagree": 0, "oralChecked": 0, "diagnosisAcceptedRate": 0 },
   "reviewOptions": [ { "code": "agree", "label": "诊断成立" }, { "code": "partly", "label": "部分成立" }, { "code": "disagree", "label": "诊断不成立" } ],
   "agentQuality": { "totalRuns": 1, "fallbackRuns": 0, "fallbackRate": 0, "avgDurationMs": 0, "promptTokens": 0, "completionTokens": 0, "totalTokens": 0, "byEngine": { "rule": 1 }, "recentFallbacks": [] }
 }
@@ -203,8 +205,11 @@ data: {"ok":true,...}
 `byTaskType` 只对已有记录计数；没有用过提示或没有作答迁移题的记录，对应平均字段保持 0 并在界面显示「—」。`agentQuality` 统计本机 `agent_runs` 中已保存的决策运行与模型能力运行（`kind=capability`）；`byEngine` 按引擎分组（模型能力运行归入 `llm`），`recentFallbacks` 最多列出最近 5 条触发回退的运行。
 
 ### POST /api/teacher/records/:id/review
-请求：`{ "verdict": "agree|partly|disagree", "note": "500 字以内备注" }`。
-返回：`{ ok: true, recordId, review: { verdict, verdictLabel, note, updatedAt } }`。只保存人工复核，不修改机器诊断或学习状态。非法 verdict 返回 400 `VERDICT_INVALID`，备注超过 500 字返回 400 `NOTE_TOO_LONG`，记录不存在返回 404。
+请求：`{ "verdict": "agree|partly|disagree", "note": "500 字以内备注", "oralChecked": false, "oralNote": "口头复核记录（500 字以内）" }`。
+返回：`{ ok: true, recordId, review: { verdict, verdictLabel, note, oralChecked, oralNote, updatedAt } }`。只保存人工复核，不修改机器诊断或学习状态。非法 verdict 返回 400 `VERDICT_INVALID`，备注或口头复核记录超过 500 字返回 400 `NOTE_TOO_LONG` / `ORAL_NOTE_TOO_LONG`，记录不存在返回 404。
+
+### GET /api/teacher/eval-export
+导出本机记录的离线评测 CSV（含教师复核、口头复核、迁移题理由、过程留痕计数与校验回退次数），供外部标注与一致性统计使用。
 
 ### DELETE /api/teacher/records/:id/review
 清除人工复核：`{ ok: true, recordId }`。

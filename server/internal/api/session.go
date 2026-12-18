@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -115,6 +116,31 @@ func (s *Server) buildAndStoreSummary(ctx context.Context, sess *models.Session)
 		DataNotice: dataNotice,
 		IsDemo:     sess.IsDemo,
 	})
+	if runs, err := s.store.ListAgentRuns(sess.ID, 50); err == nil && len(runs) > 0 {
+		notes := make([]services.GuardrailNote, 0, 8)
+		for _, run := range runs {
+			label := run.ActionLabel
+			if label == "" {
+				label = run.Action
+			}
+			switch {
+			case run.Kind == "guardrail":
+				notes = append(notes, services.GuardrailNote{
+					CreatedAt: run.CreatedAt.Format(time.RFC3339), Kind: "guardrail", ActionLabel: label, Reason: run.ActionNote,
+				})
+			case strings.TrimSpace(run.FallbackReason) != "":
+				notes = append(notes, services.GuardrailNote{
+					CreatedAt: run.CreatedAt.Format(time.RFC3339), Kind: "fallback", ActionLabel: label, Reason: run.FallbackReason,
+				})
+			default:
+				continue
+			}
+			if len(notes) >= 8 {
+				break
+			}
+		}
+		summary.Guardrails = notes
+	}
 	if s.llm.Available() && sess.LLMUsed {
 		services.ReportProgress(ctx, "summary", "正在生成学习反馈摘要…")
 		if text, err := s.llm.EnhanceSummary(ctx, summary, sess.ID); err == nil {

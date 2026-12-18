@@ -597,6 +597,8 @@ export interface TeacherReview {
   verdict: string
   verdictLabel: string
   note: string
+  oralChecked?: boolean
+  oralNote?: string
   updatedAt: string
 }
 
@@ -636,6 +638,22 @@ export interface SessionListStorage {
 
 /* ---------------- 教师视图 ---------------- */
 
+export interface GuardrailNote {
+  kind: string
+  actionLabel: string
+  reason: string
+  createdAt: string
+}
+
+export interface TeacherReviewConsistency {
+  reviewed: number
+  agree: number
+  partly: number
+  disagree: number
+  oralChecked: number
+  diagnosisAcceptedRate: number
+}
+
 export interface TeacherRecord {
   record: RecordDTO
   mainIssue: string
@@ -644,6 +662,9 @@ export interface TeacherRecord {
   intervention: boolean
   lastRun?: AgentRun | null
   processTraces?: AnswerProcess[]
+  verificationQuestions?: string[]
+  transferRationale?: string
+  guardrails?: GuardrailNote[]
 }
 
 export interface CommonIssue {
@@ -840,6 +861,7 @@ export interface TeacherOverviewResponse {
   byTaskType: TeacherTaskStat[]
   transferChecks: TeacherTransferCheck[]
   agentQuality?: AgentQuality
+  reviewConsistency?: TeacherReviewConsistency
   reviewOptions: TeacherVerdictOption[]
 }
 

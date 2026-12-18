@@ -120,10 +120,12 @@ func TestChatFlowFromMaterialThroughTransfer(t *testing.T) {
 		t.Error("迁移题应有题干")
 	}
 
-	// 提交答案：评分并给出参考答案
+	// 提交答案：评分并给出参考答案，同时记录一句话作答理由
+	rationale := "比较早晚测量值与样本量，说明结论适用范围。"
 	rec, scored := do(t, h, http.MethodPost, "/api/sessions/"+sessionID+"/chat/action", map[string]any{
-		"action": "transfer_answer",
-		"answer": "我会重新核对样本量与测量条件，并说明这个结论只在当前调查范围内成立。",
+		"action":    "transfer_answer",
+		"answer":    "我会重新核对样本量与测量条件，并说明这个结论只在当前调查范围内成立。",
+		"rationale": rationale,
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("提交迁移答案失败：%d %s", rec.Code, rec.Body.String())
@@ -137,6 +139,9 @@ func TestChatFlowFromMaterialThroughTransfer(t *testing.T) {
 	}
 	if dig(scored, "session", "transferScore") == nil {
 		t.Error("会话应记录迁移得分")
+	}
+	if got := digStr(t, scored, "session", "transfer", "rationale"); got != rationale {
+		t.Errorf("会话应保存迁移题作答理由，实际 %q", got)
 	}
 
 	// 完成学习：生成摘要卡
@@ -163,14 +168,21 @@ func TestChatFlowFromMaterialThroughTransfer(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("教师视图读取失败：%d", rec.Code)
 	}
-	found := false
+	var matched map[string]any
 	for _, item := range digList(t, overview, "records") {
 		recMap := item.(map[string]any)
 		if recObj, ok := recMap["record"].(map[string]any); ok && recObj["id"] == sessionID {
-			found = true
+			matched = recMap
+			break
 		}
 	}
-	if !found {
-		t.Error("教师视图应包含从材料创建的会话")
+	if matched == nil {
+		t.Fatal("教师视图应包含从材料创建的会话")
+	}
+	if got := digStr(t, matched, "transferRationale"); got != rationale {
+		t.Errorf("教师视图应返回迁移题作答理由，实际 %q", got)
+	}
+	if questions := digList(t, matched, "verificationQuestions"); len(questions) == 0 {
+		t.Error("教师视图应返回口头复核追问建议")
 	}
 }

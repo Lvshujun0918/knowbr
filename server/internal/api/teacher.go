@@ -50,6 +50,8 @@ func teacherReviewView(sess *models.Session) *models.TeacherReviewView {
 		Verdict:      review.Verdict,
 		VerdictLabel: label,
 		Note:         review.Note,
+		OralChecked:  review.OralChecked,
+		OralNote:     review.OralNote,
 		UpdatedAt:    review.UpdatedAt,
 	}
 }
@@ -58,8 +60,10 @@ func teacherReviewView(sess *models.Session) *models.TeacherReviewView {
 // 只追加人工结论，不改动机器诊断：学生看到的诊断原样保留，教师的判断单独留痕。
 func (s *Server) SaveTeacherReview(c *gin.Context) {
 	var body struct {
-		Verdict string `json:"verdict"`
-		Note    string `json:"note"`
+		Verdict     string `json:"verdict"`
+		Note        string `json:"note"`
+		OralChecked bool   `json:"oralChecked"`
+		OralNote    string `json:"oralNote"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		fail(c, 400, "BAD_JSON", "请求格式不正确。", err.Error())
@@ -75,15 +79,22 @@ func (s *Server) SaveTeacherReview(c *gin.Context) {
 		fail(c, 400, "NOTE_TOO_LONG", "复核备注请控制在 500 字以内。", "")
 		return
 	}
+	oralNote := strings.TrimSpace(body.OralNote)
+	if utf8.RuneCountInString(oralNote) > teacherNoteLimit {
+		fail(c, 400, "ORAL_NOTE_TOO_LONG", "口头复核记录请控制在 500 字以内。", "")
+		return
+	}
 	sess, err := s.store.Get(c.Param("id"))
 	if err != nil {
 		notFound(c)
 		return
 	}
 	sess.TeacherReviewJSON = encodeJSON(models.TeacherReview{
-		Verdict:   verdict,
-		Note:      note,
-		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		Verdict:     verdict,
+		Note:        note,
+		OralChecked: body.OralChecked,
+		OralNote:    oralNote,
+		UpdatedAt:   time.Now().UTC().Format(time.RFC3339),
 	})
 	sess.TeacherVerdict = verdict
 	sess.UpdatedAt = time.Now().UTC()
@@ -109,6 +120,15 @@ func (s *Server) ClearTeacherReview(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"ok": true, "recordId": sess.ID})
+}
+
+// transferRationale 读取学生提交迁移题答案时补充的一句话依据，供教师复核。
+func transferRationale(raw string) string {
+	state, ok := decodeJSON[services.TransferState](raw)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(state.Rationale)
 }
 
 // transferChecks 列出每条记录的迁移题来源与去重结果，供教师批量核对。

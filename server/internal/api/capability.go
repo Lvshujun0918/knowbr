@@ -28,6 +28,7 @@ var capabilityActionLabels = map[string]capabilityAction{
 	"revision.assess":   {action: "assess_revision", label: "修正解释分析"},
 	"transfer.generate": {action: "generate_transfer", label: "迁移题生成"},
 	"transfer.score":    {action: "score_transfer", label: "迁移题评分"},
+	"ask.answer":        {action: "answer_question", label: "报告问答"},
 	"answer_question":   {action: "answer_question", label: "报告问答"},
 	"summary.enhance":   {action: "enhance_summary", label: "学习摘要增强"},
 }

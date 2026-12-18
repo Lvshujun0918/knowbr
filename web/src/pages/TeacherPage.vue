@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { api, downloadSummary } from '../api/client'
+import { api, downloadSummary, evalExportUrl } from '../api/client'
 import type {
   AgentQuality,
   CommonIssue,
   TeacherCounts,
   TeacherRecord,
+  TeacherReviewConsistency,
   TeacherTaskStat,
   TeacherTransferCheck,
   TeacherVerdictOption,
@@ -21,6 +22,7 @@ const counts = ref<TeacherCounts | null>(null)
 const byTaskType = ref<TeacherTaskStat[]>([])
 const transferChecks = ref<TeacherTransferCheck[]>([])
 const agentQuality = ref<AgentQuality | null>(null)
+const reviewConsistency = ref<TeacherReviewConsistency | null>(null)
 const onlyFlagged = ref(false)
 const reviewOptions = ref<TeacherVerdictOption[]>([])
 const loading = ref(true)
@@ -35,6 +37,8 @@ const lastLoadedAt = ref<Date | null>(null)
 interface ReviewDraft {
   verdict: string
   note: string
+  oralChecked: boolean
+  oralNote: string
 }
 const reviewDraft = ref<Record<string, ReviewDraft>>({})
 const reviewSaving = ref('')
@@ -219,6 +223,13 @@ const selectedTransferAnswered = computed(() => {
 })
 
 const selectedProcessTraces = computed(() => selectedRecord.value?.processTraces ?? [])
+const selectedVerificationQuestions = computed(() => selectedRecord.value?.verificationQuestions ?? [])
+const selectedTransferRationale = computed(() => selectedRecord.value?.transferRationale ?? '')
+const selectedGuardrails = computed(() => selectedRecord.value?.guardrails ?? [])
+
+function downloadEvalExport(): void {
+  window.location.href = evalExportUrl()
+}
 
 const processKindLabels: Record<string, string> = {
   initial_explanation: '初始解释',
@@ -263,6 +274,8 @@ function seedDrafts(list: TeacherRecord[], preserve = false): void {
     next[id] = {
       verdict: item.record.teacherReview?.verdict ?? reviewOptions.value[0]?.code ?? 'agree',
       note: item.record.teacherReview?.note ?? '',
+      oralChecked: item.record.teacherReview?.oralChecked ?? false,
+      oralNote: item.record.teacherReview?.oralNote ?? '',
     }
   }
   reviewDraft.value = next
@@ -279,6 +292,7 @@ async function load(silent = false): Promise<void> {
     byTaskType.value = res.byTaskType ?? []
     transferChecks.value = res.transferChecks ?? []
     agentQuality.value = res.agentQuality ?? null
+    reviewConsistency.value = res.reviewConsistency ?? null
     reviewOptions.value = res.reviewOptions ?? []
     seedDrafts(res.records, silent)
     lastLoadedAt.value = new Date()
@@ -336,7 +350,7 @@ async function saveReview(item: TeacherRecord): Promise<void> {
   reviewErrors.value = { ...reviewErrors.value, [id]: '' }
   reviewMessages.value = { ...reviewMessages.value, [id]: '' }
   try {
-    const res = await api.saveTeacherReview(id, draft.verdict, draft.note)
+    const res = await api.saveTeacherReview(id, draft.verdict, draft.note, draft.oralChecked, draft.oralNote)
     reviewMessages.value = {
       ...reviewMessages.value,
       [id]: `已保存：${res.review.verdictLabel}（${formatDateTime(res.review.updatedAt)}）`,
@@ -361,6 +375,8 @@ async function clearReview(item: TeacherRecord): Promise<void> {
     if (draft) {
       draft.verdict = reviewOptions.value[0]?.code ?? 'agree'
       draft.note = ''
+      draft.oralChecked = false
+      draft.oralNote = ''
     }
     reviewMessages.value = { ...reviewMessages.value, [id]: '已清除复核结论。' }
     await load(true)
@@ -395,6 +411,15 @@ onMounted(() => {
       </div>
       <div class="teacher-hero__side">
         <div class="teacher-hero__actions">
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            @click="downloadEvalExport"
+          >
+            导出评测 CSV
+          </UButton>
           <UButton
             type="button"
             color="neutral"
@@ -492,6 +517,10 @@ onMounted(() => {
             <span :style="{ width: percentWidth(reviewStats.reviewed, reviewStats.total) }"></span>
           </div>
           <p class="kpi-card__foot">待复核 {{ reviewStats.pending }} 条 · 复核率 {{ pct(reviewStats.rate) }}</p>
+          <p v-if="reviewConsistency && reviewConsistency.reviewed > 0" class="kpi-card__foot">
+            成立 {{ reviewConsistency.agree }} · 部分 {{ reviewConsistency.partly }} · 不成立 {{ reviewConsistency.disagree }} · 口头复核
+            {{ reviewConsistency.oralChecked }}
+          </p>
         </article>
 
         <article class="kpi-card">
@@ -1064,6 +1093,23 @@ onMounted(() => {
                 </ul>
               </section>
 
+              <p v-if="selectedTransferRationale" class="trail-reason">
+                <span class="trail-item__label">迁移题作答理由：</span>{{ selectedTransferRationale }}
+              </p>
+
+              <div v-if="selectedGuardrails.length > 0" class="guardrail-list">
+                <p class="review-field__label">校验与回退记录</p>
+                <ul class="guardrail-list__items">
+                  <li v-for="(g, idx) in selectedGuardrails" :key="`${g.createdAt}-${idx}`">
+                    <span class="tag" :class="g.kind === 'guardrail' ? 'tag--success' : 'tag--warning'">
+                      {{ g.kind === 'guardrail' ? '校验拦截' : '模型回退' }}
+                    </span>
+                    <span class="guardrail-list__label">{{ g.actionLabel }}</span>
+                    <span class="guardrail-list__reason">{{ g.reason }}</span>
+                  </li>
+                </ul>
+              </div>
+
               <div class="agent-run">
                 <template v-if="selectedRecord.lastRun || selectedRecord.record.lastEngine">
                   <div class="tag-row agent-run__tags">
@@ -1103,6 +1149,17 @@ onMounted(() => {
                 <span class="review-current__time">{{ formatDateTime(selectedRecord.record.teacherReview.updatedAt) }}</span>
               </p>
               <p v-else class="muted-text muted-text--tight">还没有复核过。</p>
+              <p v-if="selectedRecord.record.teacherReview?.oralChecked" class="review-oral-current">
+                已口头复核<span v-if="selectedRecord.record.teacherReview.oralNote">：{{ selectedRecord.record.teacherReview.oralNote }}</span>
+              </p>
+
+              <div v-if="selectedVerificationQuestions.length > 0" class="review-questions">
+                <p class="review-field__label">口头复核追问建议</p>
+                <ol class="review-questions__list">
+                  <li v-for="(q, i) in selectedVerificationQuestions" :key="i">{{ q }}</li>
+                </ol>
+                <p class="muted-text muted-text--tight">用于请学生脱离原稿口头解释依据，不要求逐字作答。</p>
+              </div>
 
               <template v-if="reviewDraft[selectedRecord.record.id]">
                 <div class="review-field">
@@ -1134,6 +1191,28 @@ onMounted(() => {
                     :rows="3"
                     :maxlength="500"
                     placeholder="例如：诊断指向的问题成立，但学生已经在材料里算过逐类召回率，误判来自粘贴不完整。"
+                    class="w-full"
+                  />
+                </div>
+                <div class="review-field">
+                  <label class="review-check">
+                    <input v-model="reviewDraft[selectedRecord.record.id].oralChecked" type="checkbox" />
+                    已口头复核（请学生脱离原稿口头解释答案依据）
+                  </label>
+                </div>
+                <div class="review-field">
+                  <label class="review-field__label" :for="`review-oral-${selectedRecord.record.id}`">
+                    口头复核记录（选填，500 字以内）
+                    <span class="review-field__count">
+                      {{ reviewDraft[selectedRecord.record.id]?.oralNote.length ?? 0 }} / 500
+                    </span>
+                  </label>
+                  <UTextarea
+                    :id="`review-oral-${selectedRecord.record.id}`"
+                    v-model="reviewDraft[selectedRecord.record.id].oralNote"
+                    :rows="2"
+                    :maxlength="500"
+                    placeholder="记录追问了哪些问题、学生能否复述依据与修正情况。"
                     class="w-full"
                   />
                 </div>
@@ -2928,6 +3007,80 @@ onMounted(() => {
 
 .process-item__signals {
   margin: 0;
+}
+
+.trail-reason {
+  margin: 10px 0 0;
+  color: var(--c-ink-2);
+  font-size: var(--fs-caption);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.review-questions {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface-2);
+}
+
+.review-questions__list {
+  margin: 6px 0;
+  padding-left: 20px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-caption);
+  line-height: 1.75;
+}
+
+.review-oral-current {
+  margin: 0 0 10px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-caption);
+  line-height: 1.65;
+}
+
+.review-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+  cursor: pointer;
+}
+
+.guardrail-list {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--c-line);
+}
+
+.guardrail-list__items {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guardrail-list__items li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  color: var(--c-ink-2);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+}
+
+.guardrail-list__label {
+  font-weight: 600;
+}
+
+.guardrail-list__reason {
+  color: var(--c-ink-3);
+  overflow-wrap: anywhere;
 }
 
 /* ---------- 复核 ---------- */

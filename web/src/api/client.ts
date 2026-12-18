@@ -287,11 +287,11 @@ export const api = {
 
   getTeacherOverview: () => request<TeacherOverviewResponse>('/api/teacher/overview'),
 
-  // 教师复核：只保存人工结论与备注，不改动机器诊断。
-  saveTeacherReview: (id: string, verdict: string, note: string) =>
+  // 教师复核：只保存人工结论、备注与口头复核记录，不改动机器诊断。
+  saveTeacherReview: (id: string, verdict: string, note: string, oralChecked = false, oralNote = '') =>
     request<TeacherReviewResponse>(`/api/teacher/records/${encodeURIComponent(id)}/review`, {
       method: 'POST',
-      body: JSON.stringify({ verdict, note }),
+      body: JSON.stringify({ verdict, note, oralChecked, oralNote }),
     }),
 
   clearTeacherReview: (id: string) =>
@@ -307,6 +307,9 @@ function demoQuery(demo: DemoReport): string {
 }
 
 export const demoReportUrl = (demo: DemoReport) => `/api/demo/report.pdf${demoQuery(demo)}`
+
+/** 教师端离线评测与标注导出地址（CSV）。 */
+export const evalExportUrl = () => '/api/teacher/eval-export'
 
 export interface ExportSummaryResponse {
   ok: boolean

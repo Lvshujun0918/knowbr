@@ -96,6 +96,7 @@ func (s *Server) Router() *gin.Engine {
 		apiGroup.GET("/sessions/:id/agent/runs", s.AgentRuns)
 		apiGroup.GET("/sessions/:id/export", s.sseEndpoint("正在生成学习摘要…", s.ExportSummary))
 		apiGroup.GET("/teacher/overview", s.TeacherOverview)
+		apiGroup.GET("/teacher/eval-export", s.ExportTeacherEval)
 		apiGroup.POST("/teacher/records/:id/review", s.SaveTeacherReview)
 		apiGroup.DELETE("/teacher/records/:id/review", s.ClearTeacherReview)
 	}
@@ -272,7 +273,9 @@ func (s *Server) TeacherOverview(c *gin.Context) {
 	}
 	runs, _ := s.store.ListAgentRuns("", 500)
 	latestRunBySession := map[string]models.AgentRun{}
+	runsBySession := map[string][]models.AgentRun{}
 	for _, run := range runs {
+		runsBySession[run.SessionID] = append(runsBySession[run.SessionID], run)
 		if _, exists := latestRunBySession[run.SessionID]; !exists {
 			latestRunBySession[run.SessionID] = run
 		}
@@ -284,25 +287,29 @@ func (s *Server) TeacherOverview(c *gin.Context) {
 			lastRun = agentRunDTO(run)
 		}
 		records = append(records, gin.H{
-			"record":        s.recordDTO(&list[i]),
-			"mainIssue":     list[i].MainIssue,
-			"hintLevels":    hintLevels(list[i]),
-			"summary":       list[i].TeacherSummary,
-			"intervention":  list[i].TeacherIntervention,
-			"lastRun":       lastRun,
-			"processTraces": answerProcesses(list[i].AnswerProcessJSON),
+			"record":                s.recordDTO(&list[i]),
+			"mainIssue":             list[i].MainIssue,
+			"hintLevels":            hintLevels(list[i]),
+			"summary":               list[i].TeacherSummary,
+			"intervention":          list[i].TeacherIntervention,
+			"lastRun":               lastRun,
+			"processTraces":         answerProcesses(list[i].AnswerProcessJSON),
+			"verificationQuestions": services.VerificationQuestions(&list[i]),
+			"transferRationale":     transferRationale(list[i].TransferJSON),
+			"guardrails":            guardrailDTOs(runsBySession[list[i].ID]),
 		})
 	}
 	real, demo := countDemo(list)
 	c.JSON(200, gin.H{
-		"ok":             true,
-		"records":        records,
-		"commonIssues":   commonIssues(list),
-		"byTaskType":     teacherTaskStats(list),
-		"transferChecks": transferChecks(list),
-		"agentQuality":   agentQualitySummary(runs),
-		"reviewOptions":  teacherVerdicts,
-		"counts":         gin.H{"total": len(list), "real": real, "demo": demo},
+		"ok":                true,
+		"records":           records,
+		"commonIssues":      commonIssues(list),
+		"byTaskType":        teacherTaskStats(list),
+		"transferChecks":    transferChecks(list),
+		"agentQuality":      agentQualitySummary(runs),
+		"reviewOptions":     teacherVerdicts,
+		"reviewConsistency": reviewConsistency(list),
+		"counts":            gin.H{"total": len(list), "real": real, "demo": demo},
 	})
 }
 

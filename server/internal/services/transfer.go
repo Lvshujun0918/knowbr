@@ -44,6 +44,7 @@ type TransferState struct {
 	MaxScore          int               `json:"maxScore"`
 	Rubric            []RubricDimRef    `json:"rubric"`
 	Answer            string            `json:"answer,omitempty"`
+	Rationale         string            `json:"rationale,omitempty"`
 	Answered          bool              `json:"answered"`
 	Score             int               `json:"score"`
 	ScoreLabel        string            `json:"scoreLabel"`

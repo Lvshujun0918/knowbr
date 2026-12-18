@@ -62,6 +62,7 @@ const pendingLabel = computed(() => {
 const input = ref('')
 const composerMode = ref<'ask' | 'revision'>('ask')
 const transferAnswers = reactive<Record<number, string>>({})
+const transferRationales = reactive<Record<number, string>>({})
 const listRef = ref<HTMLDivElement | null>(null)
 
 interface InputTrace {
@@ -107,6 +108,7 @@ function buildProcess(trace: InputTrace): AnswerProcessPayload {
 
 function resetTransferTraces(): void {
   for (const key of Object.keys(transferTraces)) delete transferTraces[Number(key)]
+  for (const key of Object.keys(transferRationales)) delete transferRationales[Number(key)]
 }
 
 function onComposerInput(): void {
@@ -359,9 +361,17 @@ async function submitTransferAnswer(messageId: number): Promise<void> {
     actionError.value = '请先写下你的迁移题答案，参考答案会在提交后显示。'
     return
   }
+  const rationale = (transferRationales[messageId] ?? '').trim()
+  if (rationale === '') {
+    actionError.value = '请再用一句话说明你答案的主要依据，再提交。'
+    return
+  }
   const process = buildProcess(traceForTransfer(messageId))
-  await runAction('transfer_answer', { answer, process })
-  if (actionError.value === '') transferTraces[messageId] = emptyTrace()
+  await runAction('transfer_answer', { answer, rationale, process })
+  if (actionError.value === '') {
+    transferTraces[messageId] = emptyTrace()
+    delete transferRationales[messageId]
+  }
 }
 
 function onComposerKeydown(e: KeyboardEvent): void {
@@ -554,13 +564,27 @@ watch(pendingKind, () => {
                     @input="onTransferInput(msg.id)"
                     @paste="onTransferPaste(msg.id, $event)"
                   />
+                  <UTextarea
+                    v-model="transferRationales[msg.id]"
+                    class="w-full"
+                    :rows="2"
+                    :disabled="sending || !!transfer?.answered"
+                    placeholder="再用一句话说明你答案的主要依据（提交后与答案一起留存）"
+                    @input="onTransferInput(msg.id)"
+                    @paste="onTransferPaste(msg.id, $event)"
+                  />
                   <p class="msg-card__muted">系统会记录输入时长与粘贴情况供教师复核，请独立作答。</p>
                   <UButton
                     type="button"
                     color="primary"
                     size="sm"
                     icon="i-lucide-send"
-                    :disabled="sending || !!transfer?.answered || (transferAnswers[msg.id] ?? '').trim() === ''"
+                    :disabled="
+                      sending ||
+                      !!transfer?.answered ||
+                      (transferAnswers[msg.id] ?? '').trim() === '' ||
+                      (transferRationales[msg.id] ?? '').trim() === ''
+                    "
                     @click="submitTransferAnswer(msg.id)"
                   >
                     提交答案
@@ -577,6 +601,9 @@ watch(pendingKind, () => {
                   <span class="msg-card__muted">{{ asTransfer(msg).scoringSource === 'llm' ? '大模型评分' : '规则评分' }} · {{ asTransfer(msg).scoreLabel }}</span>
                 </header>
                 <p v-if="asTransfer(msg).scoreSummary" class="msg-card__text">{{ asTransfer(msg).scoreSummary }}</p>
+                <div v-if="asTransfer(msg).rationale" class="msg-card__muted rich-text">
+                  <span>我的理由：</span><span v-html="inline(asTransfer(msg).rationale)"></span>
+                </div>
                 <ul v-if="(asTransfer(msg).rubricFeedback ?? []).length > 0" class="msg-card__list">
                   <li v-for="f in asTransfer(msg).rubricFeedback ?? []" :key="f.code">
                     <strong>{{ f.score }} / {{ f.maxScore }}</strong>

@@ -102,9 +102,11 @@ type HintState struct {
 // TeacherReview 是教师对系统诊断的人工复核，只保留最近一次结论。
 // Verdict 取 agree / partly / disagree，由接口校验后写入。
 type TeacherReview struct {
-	Verdict   string `json:"verdict"`
-	Note      string `json:"note"`
-	UpdatedAt string `json:"updatedAt"`
+	Verdict     string `json:"verdict"`
+	Note        string `json:"note"`
+	OralChecked bool   `json:"oralChecked"`
+	OralNote    string `json:"oralNote"`
+	UpdatedAt   string `json:"updatedAt"`
 }
 
 // TeacherReviewView 是复核结论在接口中的返回结构，附带中文标签。
@@ -112,6 +114,8 @@ type TeacherReviewView struct {
 	Verdict      string `json:"verdict"`
 	VerdictLabel string `json:"verdictLabel"`
 	Note         string `json:"note"`
+	OralChecked  bool   `json:"oralChecked"`
+	OralNote     string `json:"oralNote"`
 	UpdatedAt    string `json:"updatedAt"`
 }
 

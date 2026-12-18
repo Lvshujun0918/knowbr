@@ -25,6 +25,7 @@ type TransferSummary struct {
 	KnowledgePoint  string           `json:"knowledgePoint"`
 	Question        string           `json:"question"`
 	Answer          string           `json:"answer"`
+	Rationale       string           `json:"rationale,omitempty"`
 	Score           int              `json:"score"`
 	MaxScore        int              `json:"maxScore"`
 	Scored          bool             `json:"scored"`
@@ -38,6 +39,14 @@ type TransferSummary struct {
 	MatchedKeywords []string         `json:"matchedKeywords"`
 	MissingPoints   []string         `json:"missingPoints"`
 	ReferenceAnswer string           `json:"referenceAnswer,omitempty"`
+}
+
+// GuardrailNote 记录一次程序校验拦截或模型能力回退，供学习摘要与教师端复盘。
+type GuardrailNote struct {
+	CreatedAt   string `json:"createdAt"`
+	Kind        string `json:"kind"` // guardrail | fallback
+	ActionLabel string `json:"actionLabel"`
+	Reason      string `json:"reason"`
 }
 
 // Summary 是需求文档功能 G 要求的结构化学习反馈。
@@ -73,9 +82,10 @@ type Summary struct {
 	DataNotice          string           `json:"dataNotice"`
 	Disclaimer          string           `json:"disclaimer"`
 	TeacherIntervention bool             `json:"teacherIntervention"`
+	Guardrails          []GuardrailNote  `json:"guardrails,omitempty"`
 }
 
-const summaryDisclaimer = "本反馈由内置规则引擎根据学生提交的材料生成（如已配置大模型，仅用于组织自然语言表达，不修改任何计算结果）。分数仅代表本次演示任务的规则化反馈，不是正式考试成绩。"
+const summaryDisclaimer = "本反馈由内置规则引擎根据学生提交的材料生成（如已配置大模型，仅用于组织自然语言表达，不修改任何计算结果）。分数仅代表本次演示任务的规则化反馈，不是正式考试成绩。作答过程记录仅作教师复核线索，不用于证明作者身份；高利害评价请结合口头复核或线下考核。"
 
 // SummaryInput 是构建学习摘要所需的全部输入。
 type SummaryInput struct {
@@ -140,6 +150,7 @@ func BuildSummary(in SummaryInput) Summary {
 			KnowledgePoint:  in.Transfer.KnowledgePoint,
 			Question:        in.Transfer.Question,
 			Answer:          in.Transfer.Answer,
+			Rationale:       in.Transfer.Rationale,
 			Score:           in.Transfer.Score,
 			MaxScore:        in.Transfer.MaxScore,
 			Scored:          in.Transfer.Answered,
@@ -448,6 +459,9 @@ func SummaryMarkdown(s Summary) string {
 			b.WriteString("重复检查：" + s.Transfer.DedupNote + "\n\n")
 		}
 		b.WriteString("答案：" + s.Transfer.Answer + "\n\n")
+		if s.Transfer.Rationale != "" {
+			b.WriteString("作答理由：" + s.Transfer.Rationale + "\n\n")
+		}
 		for _, f := range s.Transfer.RubricFeedback {
 			b.WriteString(fmt.Sprintf("- %s：%d/%d，%s\n", f.Title, f.Score, f.MaxScore, f.Reason))
 		}
@@ -465,7 +479,15 @@ func SummaryMarkdown(s Summary) string {
 	for _, t := range s.TeacherNotes {
 		b.WriteString("- " + t + "\n")
 	}
-	b.WriteString("\n## 十、说明\n" + s.Disclaimer + "\n")
+	b.WriteString("\n## 十、本次校验与回退记录\n")
+	if len(s.Guardrails) == 0 {
+		b.WriteString("本次没有触发模型输出校验拦截或回退。\n")
+	} else {
+		for _, g := range s.Guardrails {
+			b.WriteString(fmt.Sprintf("- %s %s：%s\n", g.CreatedAt, g.ActionLabel, g.Reason))
+		}
+	}
+	b.WriteString("\n## 十一、说明\n" + s.Disclaimer + "\n")
 	if s.DataNotice != "" {
 		b.WriteString(s.DataNotice + "\n")
 	}

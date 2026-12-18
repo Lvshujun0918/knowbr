@@ -23,8 +23,10 @@ func TestTeacherReviewSavesAndClears(t *testing.T) {
 
 	note := "学生只是没有说明采样点较少这个局限，诊断结论成立。"
 	rec, saved := do(t, h, http.MethodPost, "/api/teacher/records/"+id+"/review", map[string]any{
-		"verdict": "partly",
-		"note":    note,
+		"verdict":     "partly",
+		"note":        note,
+		"oralChecked": true,
+		"oralNote":    "学生能口头说明 38.2 与 31.5 的对比，并承认样本点较少。",
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("保存复核结论失败：%d %s", rec.Code, rec.Body.String())
@@ -34,6 +36,12 @@ func TestTeacherReviewSavesAndClears(t *testing.T) {
 	}
 	if got := digStr(t, saved, "review", "verdictLabel"); got != "部分成立" {
 		t.Errorf("复核结论应带中文标签，实际 %q", got)
+	}
+	if oral, _ := dig(saved, "review", "oralChecked").(bool); !oral {
+		t.Error("应保留已口头复核标记")
+	}
+	if got := digStr(t, saved, "review", "oralNote"); !strings.Contains(got, "38.2") {
+		t.Errorf("应保留口头复核记录，实际 %q", got)
 	}
 
 	// 复核只追加人工判断，不改动机器诊断本身。
