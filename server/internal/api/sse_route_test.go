@@ -171,10 +171,10 @@ func TestSSEFirstChatStreamsDiagnosisFields(t *testing.T) {
 		}
 	}
 	for field, want := range map[string]string{
-		"mainIssue":         "学生引用了表格数值支持判断，但尚未说明结论的测量条件与样本局限。",
-		"reasoning":         "解释能对应报告中的采样点与数值，属于有依据的初步判断，但证据边界还需要补充。",
-		"nextStep":          "请说明这些测量值的条件与样本量对结论的限制。",
-		"claims[0].judgment": "能引用报告数值支持结论，但未说明局限。",
+		"mainIssue":              "学生引用了表格数值支持判断，但尚未说明结论的测量条件与样本局限。",
+		"reasoning":              "解释能对应报告中的采样点与数值，属于有依据的初步判断，但证据边界还需要补充。",
+		"nextStep":               "请说明这些测量值的条件与样本量对结论的限制。",
+		"claims[0].judgment":     "能引用报告数值支持结论，但未说明局限。",
 		"claims[0].nextQuestion": "这些数据能支持多大的范围？",
 	} {
 		if fields[field] != want {
@@ -235,10 +235,10 @@ func TestSSETransferStreamsQuestionWithoutReferenceAnswer(t *testing.T) {
 		}
 	}
 	for field, want := range map[string]string{
-		"context":          "某图书馆在不同楼层各选 4 个区域，分别在工作日上午与下午记录座位使用数量。",
-		"question":         "根据这些记录，如何判断上午与下午的座位利用率差异？请说明需要的证据与结论边界。",
-		"rubric[0].title":  "明确比较目标与数据条件",
-		"requiredData[0]":  "每层 4 个区域、上午与下午各一次记录",
+		"context":         "某图书馆在不同楼层各选 4 个区域，分别在工作日上午与下午记录座位使用数量。",
+		"question":        "根据这些记录，如何判断上午与下午的座位利用率差异？请说明需要的证据与结论边界。",
+		"rubric[0].title": "明确比较目标与数据条件",
+		"requiredData[0]": "每层 4 个区域、上午与下午各一次记录",
 	} {
 		if fields[field] != want {
 			t.Errorf("迁移题字段 %s 流式内容不对：%q", field, fields[field])
