@@ -616,7 +616,6 @@ export interface SessionListStorage {
   total: number
   demoRecords: number
   realRecords: number
-  note: string
 }
 
 /* ---------------- 教师视图 ---------------- */
@@ -820,7 +819,6 @@ export interface TeacherOverviewResponse {
   ok: boolean
   records: TeacherRecord[]
   commonIssues: CommonIssue[]
-  note: string
   counts: TeacherCounts
   byTaskType: TeacherTaskStat[]
   transferChecks: TeacherTransferCheck[]

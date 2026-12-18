@@ -2,14 +2,13 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api } from '../api/client'
-import type { RecordDTO, SessionListStorage } from '../types'
+import type { RecordDTO } from '../types'
 import { errorMessage, formatDateTime, transferScoreText } from '../lib/utils'
 import AlertBox from '../components/AlertBox.vue'
 import StateBlock from '../components/StateBlock.vue'
 import UiConfirm from '../components/ui/UiConfirm.vue'
 
 const records = ref<RecordDTO[]>([])
-const storage = ref<SessionListStorage | null>(null)
 const loading = ref(true)
 const loadError = ref('')
 const actionError = ref('')
@@ -22,7 +21,6 @@ async function load(): Promise<void> {
   try {
     const res = await api.listSessions()
     records.value = res.records
-    storage.value = res.storage
   } catch (err) {
     loadError.value = errorMessage(err)
   } finally {
@@ -80,15 +78,6 @@ async function performDelete(record: RecordDTO): Promise<void> {
   try {
     await api.deleteSession(record.id)
     records.value = records.value.filter((r) => r.id !== record.id)
-    if (storage.value) {
-      // 说明文字里的三条计数必须同时跟着变，否则删除后会与列表实际条数不一致。
-      storage.value = {
-        ...storage.value,
-        total: Math.max(0, storage.value.total - 1),
-        demoRecords: Math.max(0, storage.value.demoRecords - (record.isDemo ? 1 : 0)),
-        realRecords: Math.max(0, storage.value.realRecords - (record.isDemo ? 0 : 1)),
-      }
-    }
   } catch (err) {
     actionError.value = errorMessage(err)
   } finally {
@@ -103,7 +92,6 @@ async function performClear(): Promise<void> {
   try {
     await api.clearSessions()
     records.value = []
-    if (storage.value) storage.value = { ...storage.value, total: 0, demoRecords: 0, realRecords: 0 }
   } catch (err) {
     actionError.value = errorMessage(err)
   } finally {
@@ -132,10 +120,6 @@ onMounted(load)
         </UButton>
       </div>
     </header>
-
-    <AlertBox v-if="storage" kind="info" title="记录保存说明">
-      {{ storage.note }}（当前共 {{ storage.total }} 条：演示记录 {{ storage.demoRecords }} 条，真实提交 {{ storage.realRecords }} 条。）
-    </AlertBox>
 
     <StateBlock v-if="loading" variant="loading" title="正在读取学习记录…" />
     <StateBlock v-else-if="loadError" variant="error" title="读取失败" :message="loadError">

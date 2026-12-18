@@ -23,7 +23,6 @@ const transferChecks = ref<TeacherTransferCheck[]>([])
 const agentQuality = ref<AgentQuality | null>(null)
 const onlyFlagged = ref(false)
 const reviewOptions = ref<TeacherVerdictOption[]>([])
-const note = ref('')
 const loading = ref(true)
 const refreshing = ref(false)
 const loadError = ref('')
@@ -265,7 +264,6 @@ async function load(silent = false): Promise<void> {
     transferChecks.value = res.transferChecks ?? []
     agentQuality.value = res.agentQuality ?? null
     reviewOptions.value = res.reviewOptions ?? []
-    note.value = res.note
     seedDrafts(res.records, silent)
     lastLoadedAt.value = new Date()
   } catch (err) {
@@ -396,11 +394,6 @@ onMounted(() => {
         <p v-if="lastLoadedLabel" class="teacher-hero__stamp">上次读取 {{ lastLoadedLabel }} · 数据来自本机 SQLite</p>
       </div>
     </header>
-
-    <div v-if="note" class="scope-banner" role="note">
-      <span class="scope-banner__label"><UIcon name="i-lucide-info" aria-hidden="true" />数据口径</span>
-      <p class="scope-banner__text">{{ note }}</p>
-    </div>
 
     <StateBlock v-if="loading && records.length === 0" variant="loading" title="正在读取教师视图…" />
     <StateBlock v-else-if="loadError && records.length === 0" variant="error" title="读取失败" :message="loadError">
@@ -1264,37 +1257,6 @@ onMounted(() => {
   font-family: var(--font-mono);
   font-size: var(--fs-micro);
   letter-spacing: 0.01em;
-}
-
-/* ---------- 数据口径 ---------- */
-.scope-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-top: var(--sp-4);
-  padding: 10px 14px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-sm);
-  background: var(--c-surface-2);
-}
-
-.scope-banner__label {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  padding-top: 1px;
-  color: var(--c-primary-strong);
-  font-size: var(--fs-caption);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.scope-banner__text {
-  margin: 0;
-  color: var(--c-ink-2);
-  font-size: var(--fs-caption);
-  line-height: 1.75;
 }
 
 .inline-error {

@@ -179,9 +179,6 @@ func TestTeacherTaskStatsFollowRealRecords(t *testing.T) {
 	if rate := digNum(t, stat, "avgTransferRate"); rate < 0 || rate > 1 {
 		t.Errorf("得分率应落在 0—1 之间，实际 %v", rate)
 	}
-	if note := digStr(t, overview, "note"); !strings.Contains(note, "不是真实班级统计") {
-		t.Errorf("教师视图需说明统计口径：%s", note)
-	}
 }
 
 // 迁移题来源与去重核对：教师视图要能看到来源、相似度与阈值判定。

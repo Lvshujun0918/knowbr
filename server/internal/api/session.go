@@ -33,7 +33,6 @@ func (s *Server) ListSessions(c *gin.Context) {
 			"total":       len(list),
 			"demoRecords": demo,
 			"realRecords": real,
-			"note":        "记录保存在本机数据库，用于演示与教学回顾；不会收集姓名、学号等个人信息。",
 		},
 	})
 }

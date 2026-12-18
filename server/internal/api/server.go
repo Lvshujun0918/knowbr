@@ -290,10 +290,6 @@ func (s *Server) TeacherOverview(c *gin.Context) {
 		})
 	}
 	real, demo := countDemo(list)
-	note := "下面的数字只来自本机保存的学习记录，不是真实班级统计，也不是学业成绩统计。"
-	if demo > 0 {
-		note = note + " 其中 " + itoa(demo) + " 条是演示报告记录（内置演示或历史演示案例），只用于演示。"
-	}
 	c.JSON(200, gin.H{
 		"ok":             true,
 		"records":        records,
@@ -302,7 +298,6 @@ func (s *Server) TeacherOverview(c *gin.Context) {
 		"transferChecks": transferChecks(list),
 		"agentQuality":   agentQualitySummary(runs),
 		"reviewOptions":  teacherVerdicts,
-		"note":           note,
 		"counts":         gin.H{"total": len(list), "real": real, "demo": demo},
 	})
 }
@@ -324,18 +319,6 @@ func appMode(llm *services.LLMClient) string {
 		return ModeLLM
 	}
 	return ModeRule
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	digits := []byte{}
-	for n > 0 {
-		digits = append([]byte{byte('0' + n%10)}, digits...)
-		n /= 10
-	}
-	return string(digits)
 }
 
 func cors() gin.HandlerFunc {

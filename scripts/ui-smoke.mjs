@@ -258,7 +258,7 @@ try {
   await view.navigate(`${base}/records`);
   check(
     "学习记录页加载",
-    await waitFor(`document.body.innerText.includes("记录保存说明") || document.body.innerText.includes("还没有学习记录")`),
+    await waitFor(`document.body.innerText.includes("还没有学习记录") || document.querySelectorAll("table tbody tr").length > 0`),
   );
   check("本次流程的记录出现在列表", await waitFor(`document.querySelectorAll("table tbody tr").length > 0`, 15000));
   const rowsBefore = await js(`document.querySelectorAll("table tbody tr").length`);

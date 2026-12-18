@@ -118,7 +118,7 @@ data: {"ok":true,...}
 返回本机学习记录列表：
 
 ```json
-{ "ok": true, "records": [RecordDTO], "storage": { "location": "…", "total": 1, "demoRecords": 1, "realRecords": 0, "note": "…" } }
+{ "ok": true, "records": [RecordDTO], "storage": { "location": "…", "total": 1, "demoRecords": 1, "realRecords": 0 } }
 ```
 
 ### DELETE /api/sessions/:id
@@ -194,7 +194,6 @@ data: {"ok":true,...}
   "transferChecks": [ { "recordId": "…", "title": "…", "taskType": "…", "taskTypeLabel": "…", "familyLabel": "…", "source": "…", "sourceLabel": "…", "selectionReason": "…", "dedupNote": "…", "similarityMax": 0, "threshold": 0.45, "duplicate": false, "answered": false } ],
   "counts": { "total": 1, "real": 0, "demo": 1 },
   "reviewOptions": [ { "code": "agree", "label": "诊断成立" }, { "code": "partly", "label": "部分成立" }, { "code": "disagree", "label": "诊断不成立" } ],
-  "note": "数字只来自本机保存的学习记录，不是真实班级统计…",
   "agentQuality": { "totalRuns": 1, "fallbackRuns": 0, "fallbackRate": 0, "avgDurationMs": 0, "promptTokens": 0, "completionTokens": 0, "totalTokens": 0, "byEngine": { "rule": 1 }, "recentFallbacks": [] }
 }
 ```
