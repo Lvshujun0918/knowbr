@@ -38,7 +38,7 @@ describe('requestStream SSE 解析', () => {
     expect((init.headers as Headers).get('Accept')).toBe('text/event-stream')
   })
 
-  it('解析 delta 事件并拼成流式回复预览', async () => {
+  it('解析 delta 事件并拼成流式回复预览与结构化字段', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
@@ -46,14 +46,18 @@ describe('requestStream SSE 解析', () => {
           'event: progress\ndata: {"stage":"answer","message":"正在组织回答…"}\n\n',
           'event: delta\ndata: {"capability":"ask.answer","text":"早晨"}\n\n',
           'event: delta\ndata: {"capability":"ask.answer","text":"湿度更高"}\n\n',
+          'event: delta\ndata: {"capability":"diagnosis.analyze","field":"mainIssue","text":"模型只预测多数类"}\n\n',
+          'event: delta\ndata: {"capability":"diagnosis.analyze","field":"claims[0].judgment","text":"判断"}\n\n',
           'event: result\ndata: {"ok":true,"messages":[],"session":{"id":"s1"}}\n\n',
         ], 5),
       ),
     )
-    const deltas: Array<{ capability?: string; text?: string }> = []
+    const deltas: Array<{ capability?: string; field?: string; text?: string }> = []
     const res = await api.postChat('s1', '你好', undefined, (d) => deltas.push(d))
     expect(res.session.id).toBe('s1')
-    expect(deltas.map((d) => `${d.capability}:${d.text}`).join('|')).toBe('ask.answer:早晨|ask.answer:湿度更高')
+    expect(deltas.map((d) => `${d.capability}:${d.field ?? ''}:${d.text}`).join('|')).toBe(
+      'ask.answer::早晨|ask.answer::湿度更高|diagnosis.analyze:mainIssue:模型只预测多数类|diagnosis.analyze:claims[0].judgment:判断',
+    )
   })
 
   it('error 事件转换为 ApiError 并保留原状态码', async () => {

@@ -32,6 +32,8 @@ const sending = ref(false)
 const progressText = ref('')
 const liveReply = ref('')
 const liveCapability = ref('')
+const liveFields = reactive<Record<string, string>>({})
+const liveHasFields = computed(() => Object.keys(liveFields).length > 0)
 type PendingKind = '' | 'answer' | 'diagnosis' | 'hint' | 'revision' | 'transfer' | 'transfer_answer' | 'summary'
 const pendingKind = ref<PendingKind>('')
 const exporting = ref<'' | 'md' | 'txt'>('')
@@ -113,21 +115,66 @@ function applyResponse(res: ChatResponse): void {
   void nextTick(scrollToBottom)
 }
 
-function handleDelta(delta: { capability?: string; text?: string }): void {
+function handleDelta(delta: { capability?: string; field?: string; text?: string }): void {
   if (!delta.text) return
   const capability = delta.capability ?? ''
   if (liveCapability.value !== capability) {
     liveCapability.value = capability
     liveReply.value = ''
+    clearLiveFields()
   }
-  liveReply.value += delta.text
+  if (delta.field) {
+    liveFields[delta.field] = (liveFields[delta.field] ?? '') + delta.text
+  } else {
+    liveReply.value += delta.text
+  }
   void nextTick(scrollToBottom)
+}
+
+function clearLiveFields(): void {
+  for (const key of Object.keys(liveFields)) delete liveFields[key]
 }
 
 function clearLiveReply(): void {
   liveReply.value = ''
   liveCapability.value = ''
+  clearLiveFields()
 }
+
+function liveField(path: string): string {
+  return liveFields[path] ?? ''
+}
+
+function liveIndexes(field: string): number[] {
+  const prefix = `${field}[`
+  const set = new Set<number>()
+  for (const key of Object.keys(liveFields)) {
+    if (!key.startsWith(prefix)) continue
+    const end = key.indexOf(']')
+    if (end <= prefix.length) continue
+    const n = Number(key.slice(prefix.length, end))
+    if (Number.isFinite(n)) set.add(n)
+  }
+  return [...set].sort((a, b) => a - b)
+}
+
+function liveList(field: string): string[] {
+  return liveIndexes(field)
+    .map((i) => liveFields[`${field}[${i}]`] ?? '')
+    .filter((v) => v !== '')
+}
+
+function liveAt(field: string, idx: number, sub = ''): string {
+  return liveFields[`${field}[${idx}]${sub ? `.${sub}` : ''}`] ?? ''
+}
+
+function liveRubricTitle(idx: number): string {
+  return session.value?.transfer?.rubric?.[idx]?.title || `维度 ${idx + 1}`
+}
+
+const liveClaimIndexes = computed(() => liveIndexes('claims'))
+const liveRubricIndexes = computed(() => liveIndexes('rubric'))
+const liveDimensionIndexes = computed(() => liveIndexes('dimensions'))
 
 function agentDurationLabel(agent: ChatAgentInfo): string {
   const ms = agent.step.durationMs ?? 0
@@ -521,7 +568,85 @@ watch(pendingKind, () => {
             <div class="chat-bubble chat-bubble--assistant live-reply">{{ liveReply }}<span class="live-cursor" aria-hidden="true"></span></div>
           </div>
 
-          <template v-if="pendingKind && !liveReply">
+          <article v-if="liveHasFields && liveCapability === 'diagnosis.analyze'" class="msg-card msg-card--live" role="status" aria-live="polite">
+            <header class="msg-card__head">
+              <span>学习诊断 · {{ session?.diagnosis?.taskTypeLabel || '生成中' }}</span>
+              <span class="msg-card__muted">大模型生成中…</span>
+            </header>
+            <div v-if="liveField('mainIssue')" class="msg-card__main rich-text">{{ liveField('mainIssue') }}</div>
+            <div v-if="liveField('reasoning')" class="msg-card__text rich-text">{{ liveField('reasoning') }}</div>
+            <ul v-if="liveClaimIndexes.length > 0" class="msg-card__list">
+              <li v-for="idx in liveClaimIndexes" :key="idx">
+                <div v-if="liveAt('claims', idx, 'quote')" class="msg-card__muted rich-text">“{{ liveAt('claims', idx, 'quote') }}”</div>
+                <div class="rich-text">{{ liveAt('claims', idx, 'judgment') }}</div>
+                <div v-if="liveAt('claims', idx, 'nextQuestion')" class="msg-card__muted rich-text">
+                  <span>追问：</span>{{ liveAt('claims', idx, 'nextQuestion') }}
+                </div>
+              </li>
+            </ul>
+            <div v-if="liveField('nextStep')" class="msg-card__next rich-text">
+              <span>下一步：</span>{{ liveField('nextStep') }}
+            </div>
+          </article>
+
+          <article v-else-if="liveHasFields && liveCapability === 'hint.generate'" class="msg-card msg-card--hint msg-card--live" role="status" aria-live="polite">
+            <header class="msg-card__head">
+              <span>第 {{ session?.hintState?.nextLevel ?? 1 }} 级提示</span>
+              <span class="msg-card__muted">大模型生成中…</span>
+            </header>
+            <div v-if="liveField('content')" class="msg-card__main rich-text">{{ liveField('content') }}</div>
+            <div v-if="liveField('why')" class="msg-card__muted rich-text">
+              <span>为什么给这条：</span>{{ liveField('why') }}
+            </div>
+            <div v-if="liveField('targetKnowledge')" class="msg-card__muted rich-text">
+              <span>针对知识点：</span>{{ liveField('targetKnowledge') }}
+            </div>
+          </article>
+
+          <article v-else-if="liveHasFields && liveCapability === 'revision.assess'" class="msg-card msg-card--live" role="status" aria-live="polite">
+            <header class="msg-card__head">
+              <span>修正反馈</span>
+              <span class="msg-card__muted">大模型分析中…</span>
+            </header>
+            <div v-if="liveField('feedback')" class="msg-card__main rich-text">{{ liveField('feedback') }}</div>
+            <ul v-if="liveList('points').length > 0" class="msg-card__list">
+              <li v-for="(point, idx) in liveList('points')" :key="idx">{{ point }}</li>
+            </ul>
+            <div v-if="liveList('stillMissing').length > 0" class="msg-card__muted rich-text">
+              <span>还可以补充：</span>{{ liveList('stillMissing').join('、') }}
+            </div>
+          </article>
+
+          <article v-else-if="liveHasFields && liveCapability === 'transfer.generate'" class="msg-card msg-card--transfer msg-card--live" role="status" aria-live="polite">
+            <header class="msg-card__head">
+              <span>迁移测试 · {{ liveField('topic') || liveField('scenario') || '生成中' }}</span>
+              <span class="msg-card__muted">{{ liveField('knowledgePoint') || '大模型出题中…' }}</span>
+            </header>
+            <div v-if="liveField('context')" class="msg-card__text rich-text">{{ liveField('context') }}</div>
+            <div v-if="liveField('question')" class="msg-card__main rich-text">{{ liveField('question') }}</div>
+            <ul v-if="liveRubricIndexes.length > 0" class="msg-card__list msg-card__list--inline">
+              <li v-for="idx in liveRubricIndexes" :key="idx">{{ liveAt('rubric', idx, 'title') }}</li>
+            </ul>
+            <div v-if="liveField('answerRequirement')" class="msg-card__muted rich-text">{{ liveField('answerRequirement') }}</div>
+          </article>
+
+          <article v-else-if="liveHasFields && liveCapability === 'transfer.score'" class="msg-card msg-card--transfer msg-card--live" role="status" aria-live="polite">
+            <header class="msg-card__head">
+              <span>迁移评分</span>
+              <span class="msg-card__muted">大模型评分中…</span>
+            </header>
+            <p v-if="liveField('summary')" class="msg-card__text">{{ liveField('summary') }}</p>
+            <ul v-if="liveDimensionIndexes.length > 0" class="msg-card__list">
+              <li v-for="idx in liveDimensionIndexes" :key="idx">
+                <strong>{{ liveRubricTitle(idx) }}</strong>：<span class="rich-text">{{ liveAt('dimensions', idx, 'reason') }}</span>
+              </li>
+            </ul>
+            <div v-if="liveList('missingPoints').length > 0" class="msg-card__muted rich-text">
+              尚未覆盖：{{ liveList('missingPoints').join('、') }}
+            </div>
+          </article>
+
+          <template v-if="pendingKind && !liveReply && !liveHasFields">
             <div v-if="pendingKind === 'answer'" class="chat-row chat-row--assistant">
               <div class="chat-bubble chat-bubble--assistant msg-skeleton msg-skeleton--bubble" role="status" aria-live="polite">
                 <span class="skeleton-status">
@@ -810,6 +935,9 @@ watch(pendingKind, () => {
   color: var(--c-ink);
 }
 .live-reply {
+  border-style: dashed;
+}
+.msg-card--live {
   border-style: dashed;
 }
 .msg-skeleton {

@@ -58,7 +58,10 @@ func (s *Server) sseEndpoint(startMessage string, handler gin.HandlerFunc) gin.H
 			stream.progress(stage, message)
 		})
 		progressCtx = services.WithDelta(progressCtx, func(capability, text string) {
-			stream.delta(capability, text)
+			stream.delta(capability, "", text)
+		})
+		progressCtx = services.WithFieldDelta(progressCtx, func(capability, field, text string) {
+			stream.delta(capability, field, text)
 		})
 		c.Request = origReq.WithContext(progressCtx)
 		cw := newCaptureWriter()
@@ -121,15 +124,19 @@ func (s *sseStream) heartbeat() {
 	s.progress("heartbeat", "")
 }
 
-func (s *sseStream) delta(capability, text string) {
+func (s *sseStream) delta(capability, field, text string) {
 	if text == "" {
 		return
 	}
-	s.write("delta", gin.H{
+	payload := gin.H{
 		"capability": capability,
 		"text":       text,
 		"elapsedMs":  time.Since(s.started).Milliseconds(),
-	})
+	}
+	if field != "" {
+		payload["field"] = field
+	}
+	s.write("delta", payload)
 }
 
 func (s *sseStream) write(event string, payload any) {

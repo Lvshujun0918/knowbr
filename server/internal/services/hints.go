@@ -426,6 +426,7 @@ type hintGenerateOut struct {
 
 var hintGenerateCapability = CapabilitySpec[hintCapIn, hintGenerateOut]{
 	Name: "hint.generate", PromptID: PromptHintGenerate, PromptVersion: PromptVersionV1, Timeout: 25 * time.Second,
+	StreamFields: hintGenerateStreamField,
 	BuildVars: func(in hintCapIn) map[string]any {
 		return map[string]any{
 			"Facts":           buildHintFacts(in.Req, in.Base),

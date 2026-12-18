@@ -57,6 +57,7 @@ type transferGenerateIn struct {
 
 var transferGenerateCapability = CapabilitySpec[transferGenerateIn, transferGenerateOut]{
 	Name: "transfer.generate", PromptID: PromptTransferGenerate, PromptVersion: PromptVersionV1, Timeout: 35 * time.Second,
+	StreamFields: transferGenerateStreamField,
 	BuildVars: func(in transferGenerateIn) map[string]any {
 		return map[string]any{
 			"TaskTypeCode":   in.TaskType,
@@ -345,6 +346,7 @@ type transferScoreIn struct {
 
 var transferScoreCapability = CapabilitySpec[transferScoreIn, transferScoreOut]{
 	Name: "transfer.score", PromptID: PromptTransferScore, PromptVersion: PromptVersionV1, Timeout: 25 * time.Second,
+	StreamFields: transferScoreStreamField,
 	BuildVars: func(in transferScoreIn) map[string]any {
 		return map[string]any{
 			"TaskType":          content.TaskTypeLabel(in.State.TaskType),

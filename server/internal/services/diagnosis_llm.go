@@ -42,7 +42,8 @@ type diagnosisAnalyzeOut struct {
 
 var diagnosisAnalyzeCapability = CapabilitySpec[diagnosisAnalyzeIn, diagnosisAnalyzeOut]{
 	Name: "diagnosis.analyze", PromptID: PromptDiagnosisAnalyze, PromptVersion: PromptVersionV1, Timeout: 25 * time.Second,
-	SessionID: func(in diagnosisAnalyzeIn) string { return in.Base.TaskType },
+	StreamFields: diagnosisStreamField,
+	SessionID:    func(in diagnosisAnalyzeIn) string { return in.Base.TaskType },
 	BuildVars: func(in diagnosisAnalyzeIn) map[string]any {
 		return map[string]any{
 			"Facts":        in.Facts,

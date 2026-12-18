@@ -145,13 +145,15 @@ type CapabilitySpec[In any, Out any] struct {
 	PromptID      string
 	PromptVersion string
 	Timeout       time.Duration
-	// Stream 为 true 表示输出是可直接展示的纯文本，请求带 SSE 时按 token 流式推送；
-	// 结构化 JSON 能力保持非流式，避免把未校验的 JSON 原文或未通过校验的字段推到界面。
-	Stream    bool
-	SessionID func(In) string
-	BuildVars func(In) map[string]any
-	Parse     func(raw string) (Out, error)
-	Validate  func(In, Out) error
+	// Stream 为 true 表示输出是可直接展示的纯文本，请求带 SSE 时按 token 流式推送。
+	Stream bool
+	// StreamFields 非 nil 表示输出是结构化 JSON，但允许按路径白名单把字符串字段的增量
+	// 推送到前端临时卡片；敏感字段（如迁移题参考答案）不进入白名单。
+	StreamFields func(path string) bool
+	SessionID    func(In) string
+	BuildVars    func(In) map[string]any
+	Parse        func(raw string) (Out, error)
+	Validate     func(In, Out) error
 }
 
 // llmRepairRetries 是解析或校验失败后自动让模型修正重试的次数；测试可调小或置零。
@@ -218,6 +220,7 @@ func ExecuteCapability[In any, Out any](ctx context.Context, c *LLMClient, spec 
 	}
 	ctx = withCallMeta(ctx, spec.Name, spec.PromptID, spec.PromptVersion)
 	streamHandler := deltaHandlerFromContext(ctx)
+	fieldHandler := fieldDeltaHandlerFromContext(ctx)
 	attempts := 1 + llmRepairRetries
 	if attempts < 1 {
 		attempts = 1
@@ -230,15 +233,21 @@ func ExecuteCapability[In any, Out any](ctx context.Context, c *LLMClient, spec 
 			callPrompt = buildCapabilityRepairPrompt(user, lastRaw, lastErr)
 		}
 		callCtx := ctx
-		if spec.Stream {
-			if attempt == 0 && streamHandler != nil {
+		if attempt == 0 {
+			switch {
+			case spec.Stream && streamHandler != nil:
 				callCtx = withDeltaEmitter(ctx, func(text string) {
 					streamHandler(spec.Name, text)
 				})
-			} else {
-				// 修复重试不再重复推送流式增量，等最终结果替换界面预览。
-				callCtx = withDeltaEmitter(ctx, nil)
+			case spec.StreamFields != nil && fieldHandler != nil:
+				extractor := newJSONFieldExtractor(spec.StreamFields, func(field, text string) {
+					fieldHandler(spec.Name, field, text)
+				})
+				callCtx = withDeltaEmitter(ctx, extractor.Feed)
 			}
+		} else {
+			// 修复重试不再重复推送流式增量，等最终结果替换界面预览。
+			callCtx = withDeltaEmitter(ctx, nil)
 		}
 		raw, chatErr := c.Chat(callCtx, system, callPrompt, sessionID)
 		if chatErr != nil {

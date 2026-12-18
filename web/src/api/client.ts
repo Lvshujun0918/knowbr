@@ -41,6 +41,7 @@ export type ProgressHandler = (progress: SseProgress) => void
 
 export interface SseDelta {
   capability?: string
+  field?: string
   text?: string
   elapsedMs?: number
 }
@@ -158,6 +159,7 @@ async function requestStream<T>(
       if (isRecord(data)) {
         onDelta?.({
           capability: typeof data.capability === 'string' ? data.capability : undefined,
+          field: typeof data.field === 'string' ? data.field : undefined,
           text: typeof data.text === 'string' ? data.text : undefined,
           elapsedMs: typeof data.elapsedMs === 'number' ? data.elapsedMs : undefined,
         })

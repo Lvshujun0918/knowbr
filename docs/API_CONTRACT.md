@@ -33,7 +33,9 @@ data: {"ok":true,...}
 ```
 
 - `progress`：阶段提示或心跳。`stage` 为 `started`、`heartbeat` 或具体阶段（`evidence`、`diagnosis`、`answer`、`hint`、`revision`、`transfer`、`summary`、`agent` 等），`message` 可直接展示，`elapsedMs` 为已用时间。
-- `delta`：纯文本能力的模型输出增量（按 token/片段推送）。目前 `capability` 为 `ask.answer`（报告问答）与 `summary.enhance`（学习反馈摘要）；前端把 `text` 追加到临时回复气泡，收到 `result` 后再替换为完整消息/卡片。诊断、提示、修正、迁移与证据卡是结构化 JSON，需完整 JSON 返回并通过数字有据、禁止泄题等校验后才展示，因此只发阶段进度，不推送未校验的 JSON 原文。
+- `delta`：模型输出的增量预览（按 token/片段推送），前端收到 `result` 后替换为完整校验后的消息/卡片。两种形态：
+  - 纯文本能力：`{ "capability": "ask.answer|summary.enhance", "text": "…" }`，前端追加到临时回复气泡。
+  - 结构化 JSON 能力：`{ "capability": "diagnosis.analyze|hint.generate|revision.assess|transfer.generate|transfer.score", "field": "claims[0].judgment", "text": "…" }`，服务端按白名单路径从流式 JSON 中提取字符串字段增量，前端据此实时渲染临时卡片。诊断（mainIssue/reasoning/nextStep/claims）、提示（content/why/targetKnowledge）、修正（feedback/points/addedPoints/stillMissing）、迁移出题（topic/context/question/requiredData/rubric.title/answerRequirement）与迁移评分（summary/dimensions.reason/missingPoints）各有白名单；`referenceAnswer`、`expectedPoints` 等答案字段不进入白名单，作答前不会流出。字段增量是未校验预览，最终仍以完整 JSON 通过数字有据、禁止泄题等校验后的卡片为准。
 - `result`：成功结果，`data` 与对应接口原 JSON 响应一致；`GET /export` 流式响应为 `{ "ok":true, "contentType":"…", "contentDisposition":"…", "content":"文件正文" }`。
 - `error`：失败，`data` 为原错误信封并附带 `status`（原 HTTP 状态码）。SSE 已开始后 HTTP 状态码固定为 200，客户端按 `event: error` 处理。
 

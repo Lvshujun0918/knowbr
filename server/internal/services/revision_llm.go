@@ -30,6 +30,7 @@ type revisionAssessOut struct {
 
 var revisionAssessCapability = CapabilitySpec[revisionAssessIn, revisionAssessOut]{
 	Name: "revision.assess", PromptID: PromptRevisionAssess, PromptVersion: PromptVersionV1, Timeout: 25 * time.Second,
+	StreamFields: revisionAssessStreamField,
 	BuildVars: func(in revisionAssessIn) map[string]any {
 		return map[string]any{
 			"TaskType":         content.TaskTypeLabel(revisionTaskType(in.Req)),
