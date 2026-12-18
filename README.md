@@ -5,7 +5,7 @@
 <h1 align="center">知行桥 · 人工智能基础课程教学衔接智能体</h1>
 
 <div align="center">
-<img alt="CI" src="https://github.com/Lvshujun0918/knowbr/actions/workflows/ci.yml/badge.svg?branch=main"> <img alt="Version" src="https://img.shields.io/badge/version-1.0.0-blue"> <img alt="License" src="https://img.shields.io/badge/license-%E6%9C%AA%E5%A3%B0%E6%98%8E-lightgrey"> <img alt="Go" src="https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white"> <img alt="Vue" src="https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white">
+<img alt="CI" src="https://github.com/Lvshujun0918/knowbr/actions/workflows/ci.yml/badge.svg?branch=main"> <img alt="Version" src="https://img.shields.io/badge/version-1.0.0-blue"> <img alt="License" src="https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-blue"> <img alt="Go" src="https://img.shields.io/badge/Go-1.25-00ADD8?logo=go&logoColor=white"> <img alt="Vue" src="https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white">
 </div>
 
 <p align="center">先看学生提交的实验材料找问题，逐级给提示，再用一道新情境题看是否真的弄懂。</p>
@@ -124,6 +124,7 @@ graph TD
 ```text
 knowbr/
 ├── README.md
+├── LICENSE                      # PolyForm Noncommercial 1.0.0
 ├── .env.example                 # 环境变量示例（不含真实密钥）
 ├── Makefile                     # check / smoke / run / dev / docker-up
 ├── Dockerfile
@@ -530,4 +531,11 @@ go run ./cmd/agent-eval
 
 ## 许可证
 
-本仓库目前未附带开源许可证文件。除非另有书面授权，代码与文档默认保留所有权利。如需在课程、竞赛或项目中使用、分发或二次开发，请先联系仓库维护者。
+本仓库的代码、文档与截图等全部内容采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 授权，版权所有者：吕舒君。
+
+- 允许用于个人学习、教学、学术研究和其他非商业用途，可修改与分发，但需保留许可证副本与 `Required Notice` 声明。
+- 商业用途（包括商业产品、收费服务或商业部署）不在许可范围内，需要另行联系版权所有者获得授权。
+- 具体条款以 [`LICENSE`](LICENSE) 文件为准。
+
+> [!NOTE]
+> PolyForm Noncommercial 1.0.0 是源码可用（source-available）许可证，不是 OSI 认可的开源许可证；它允许非商业使用，但限制商业用途。
