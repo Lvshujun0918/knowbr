@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { appState, ensureMeta } from '../state'
 import { vReveal } from '../directives/reveal'
 import ModeBadge from '../components/ModeBadge.vue'
@@ -76,9 +76,127 @@ const previewTabs: { key: PreviewKey; label: string; icon: string }[] = [
   { key: 'claims', label: '主张诊断', icon: 'i-lucide-list-tree' },
   { key: 'hints', label: '三级提示', icon: 'i-lucide-lightbulb' },
 ]
+const previewOrder: PreviewKey[] = ['evidence', 'claims', 'hints']
+/** 与 .preview-window 的 --preview-cycle-duration 保持一致。 */
+const PREVIEW_INTERVAL = 5200
+
+const motionQuery =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null
+const prefersReducedMotion = ref(motionQuery?.matches ?? false)
+const previewUserPaused = ref(false)
+const previewHovered = ref(false)
+const previewFocused = ref(false)
+const previewDocumentHidden = ref(
+  typeof document !== 'undefined' && document.visibilityState === 'hidden',
+)
+const previewCycleToken = ref(0)
+
+let previewTimer: number | undefined
+let previewStartedAt = 0
+let previewRemaining = PREVIEW_INTERVAL
+
+const previewCycleActive = computed(
+  () =>
+    !prefersReducedMotion.value &&
+    !previewUserPaused.value &&
+    !previewHovered.value &&
+    !previewFocused.value &&
+    !previewDocumentHidden.value,
+)
+
+function clearPreviewTimer(): void {
+  if (previewTimer === undefined) return
+  window.clearTimeout(previewTimer)
+  previewTimer = undefined
+}
+
+function stopPreviewTimer(): void {
+  if (previewTimer === undefined) return
+  previewRemaining = Math.max(0, previewRemaining - (Date.now() - previewStartedAt))
+  clearPreviewTimer()
+}
+
+function startPreviewTimer(): void {
+  clearPreviewTimer()
+  if (!previewCycleActive.value) return
+  previewStartedAt = Date.now()
+  previewTimer = window.setTimeout(advancePreview, Math.max(120, previewRemaining))
+}
+
+function advancePreview(): void {
+  const current = previewOrder.indexOf(activePreview.value)
+  activePreview.value = previewOrder[(current + 1) % previewOrder.length] ?? 'evidence'
+  previewCycleToken.value += 1
+  previewRemaining = PREVIEW_INTERVAL
+  startPreviewTimer()
+}
+
+function selectPreview(key: PreviewKey): void {
+  activePreview.value = key
+  previewCycleToken.value += 1
+  previewRemaining = PREVIEW_INTERVAL
+  clearPreviewTimer()
+  startPreviewTimer()
+}
+
+function togglePreviewCycle(): void {
+  previewUserPaused.value = !previewUserPaused.value
+  if (!previewUserPaused.value) previewHovered.value = false
+}
+
+function onPreviewMouseEnter(): void {
+  previewHovered.value = true
+}
+
+function onPreviewMouseLeave(): void {
+  previewHovered.value = false
+}
+
+function onPreviewFocusIn(event: FocusEvent): void {
+  const target = event.target
+  if (!(target instanceof HTMLElement)) return
+  const isCycleToggle = target.closest('.preview-cycle-toggle') !== null
+  previewFocused.value = !isCycleToggle && target.matches(':focus-visible')
+}
+
+function onPreviewFocusOut(event: FocusEvent): void {
+  const next = event.relatedTarget
+  if (
+    next instanceof Node &&
+    event.currentTarget instanceof Node &&
+    event.currentTarget.contains(next)
+  ) {
+    return
+  }
+  previewFocused.value = false
+}
+
+function onVisibilityChange(): void {
+  previewDocumentHidden.value = document.visibilityState === 'hidden'
+}
+
+function onMotionPreferenceChange(event: MediaQueryListEvent): void {
+  prefersReducedMotion.value = event.matches
+}
+
+watch(previewCycleActive, (active) => {
+  if (active) startPreviewTimer()
+  else stopPreviewTimer()
+})
 
 onMounted(() => {
   void ensureMeta()
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  motionQuery?.addEventListener('change', onMotionPreferenceChange)
+  if (previewCycleActive.value) startPreviewTimer()
+})
+
+onBeforeUnmount(() => {
+  clearPreviewTimer()
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  motionQuery?.removeEventListener('change', onMotionPreferenceChange)
 })
 </script>
 
@@ -123,13 +241,33 @@ onMounted(() => {
       </div>
 
       <aside class="hero__preview" aria-label="诊断工作台预览">
-        <div class="preview-window">
+        <div
+          class="preview-window"
+          :class="{
+            'is-cycling': !prefersReducedMotion,
+            'is-cycle-paused': !previewCycleActive,
+          }"
+          @mouseenter="onPreviewMouseEnter"
+          @mouseleave="onPreviewMouseLeave"
+          @focusin="onPreviewFocusIn"
+          @focusout="onPreviewFocusOut"
+        >
           <div class="preview-window__bar">
             <span class="preview-dots" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="preview-title">诊断工作台 · 示例预览</span>
             <span class="preview-badge">
               <ModeBadge v-if="meta" :mode="meta.mode" />
             </span>
+            <button
+              v-if="!prefersReducedMotion"
+              type="button"
+              class="preview-cycle-toggle"
+              :aria-label="previewUserPaused ? '继续自动轮播' : '暂停自动轮播'"
+              :title="previewUserPaused ? '继续自动轮播' : '暂停自动轮播'"
+              @click="togglePreviewCycle"
+            >
+              <UIcon :name="previewUserPaused ? 'i-lucide-play' : 'i-lucide-pause'" aria-hidden="true" />
+            </button>
           </div>
           <div class="preview-tabs" role="tablist" aria-label="预览内容切换">
             <button
@@ -140,10 +278,16 @@ onMounted(() => {
               class="preview-tab"
               :class="{ 'is-active': activePreview === tab.key }"
               :aria-selected="activePreview === tab.key"
-              @click="activePreview = tab.key"
+              @click="selectPreview(tab.key)"
             >
               <UIcon :name="tab.icon" aria-hidden="true" />
               {{ tab.label }}
+              <span
+                v-if="tab.key === activePreview && !prefersReducedMotion"
+                :key="previewCycleToken"
+                class="preview-tab__progress"
+                aria-hidden="true"
+              />
             </button>
           </div>
           <div class="preview-body" role="tabpanel" aria-live="polite">

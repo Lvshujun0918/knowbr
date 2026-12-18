@@ -800,11 +800,18 @@
 }
 
 .preview-window {
+  --preview-cycle-duration: 5200ms;
   overflow: hidden;
   border: 1px solid var(--c-line);
   border-radius: var(--r-lg);
   background: var(--c-surface);
   box-shadow: var(--shadow-lg);
+  transition: border-color var(--t-base);
+}
+
+.preview-window:hover,
+.preview-window:focus-within {
+  border-color: var(--c-line-strong);
 }
 
 .preview-window__bar {
@@ -829,9 +836,13 @@
 }
 
 .preview-title {
+  min-width: 0;
+  overflow: hidden;
   color: var(--c-ink-3);
   font-family: var(--font-mono);
   font-size: var(--fs-micro);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .preview-badge {
@@ -845,6 +856,27 @@
   font-size: var(--fs-micro);
 }
 
+.preview-cycle-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--c-ink-3);
+  font-size: 13px;
+  transition: color var(--t-fast), background var(--t-fast);
+}
+
+.preview-cycle-toggle:hover {
+  background: var(--c-surface-3);
+  color: var(--c-ink);
+}
+
 .preview-tabs {
   display: flex;
   gap: 2px;
@@ -855,19 +887,19 @@
 }
 
 .preview-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 10px 9px;
+  padding: 10px 10px 11px;
   border: 0;
-  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--c-ink-3);
   font-size: var(--fs-caption);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: color var(--t-fast), border-color var(--t-fast);
+  transition: color var(--t-fast), box-shadow var(--t-fast);
 }
 
 .preview-tab:hover {
@@ -875,12 +907,47 @@
 }
 
 .preview-tab.is-active {
-  border-bottom-color: var(--c-primary);
   color: var(--c-primary);
+  box-shadow: inset 0 -2px 0 var(--c-primary);
+}
+
+.preview-window.is-cycling .preview-tab.is-active {
+  box-shadow: inset 0 -2px 0 var(--c-primary-line);
 }
 
 .preview-tab .iconify {
   font-size: 14px;
+  transition: transform var(--t-fast);
+}
+
+.preview-tab:hover .iconify,
+.preview-tab.is-active .iconify {
+  transform: translateY(-1px);
+}
+
+.preview-tab__progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--c-primary);
+  transform-origin: left center;
+  animation: preview-progress var(--preview-cycle-duration) linear forwards;
+}
+
+.preview-window.is-cycle-paused .preview-tab__progress {
+  animation-play-state: paused;
+}
+
+@keyframes preview-progress {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
 }
 
 .preview-body {
@@ -1052,6 +1119,57 @@
 .preview-switch-leave-to {
   opacity: 0;
   transform: translateY(-4px);
+}
+
+/* 切换预览 Tab 时，内容条目依次上浮。 */
+.preview-card__head,
+.preview-kv > div,
+.preview-note,
+.preview-claims li,
+.preview-hint {
+  animation: preview-item-in 420ms var(--ease-out) both;
+}
+
+.preview-card__head {
+  animation-delay: 40ms;
+}
+
+.preview-kv > div:nth-child(1) {
+  animation-delay: 90ms;
+}
+
+.preview-kv > div:nth-child(2) {
+  animation-delay: 140ms;
+}
+
+.preview-kv > div:nth-child(3) {
+  animation-delay: 190ms;
+}
+
+.preview-note {
+  animation-delay: 240ms;
+}
+
+.preview-claims li:nth-child(1),
+.preview-hint:nth-child(1) {
+  animation-delay: 40ms;
+}
+
+.preview-claims li:nth-child(2),
+.preview-hint:nth-child(2) {
+  animation-delay: 100ms;
+}
+
+.preview-claims li:nth-child(3),
+.preview-hint:nth-child(3) {
+  animation-delay: 160ms;
+}
+
+@keyframes preview-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 /* ---------- 首页通用区块 ---------- */
