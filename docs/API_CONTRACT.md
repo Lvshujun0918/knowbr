@@ -70,12 +70,12 @@ data: {"ok":true,...}
 ## 2. 演示模式
 
 ### POST /api/demo/materials
-请求体可为空或 `{}`。使用服务端内置演示 PDF（随 `go:embed` 打包的课程实验报告样例）与预解析 Markdown 创建演示材料，不经过 MinerU。接口立即返回 `status = "parsing"` 的材料，后台异步抽取证据卡；前端轮询 `GET /api/materials/:id` 直到 `parsed`（支持 SSE，见上文）。
+请求体可为空或 `{}`。使用服务端内置演示 PDF（随 `go:embed` 打包的课程实验报告样例）与预解析 Markdown 创建演示材料，不经过 MinerU。默认使用校园报修工单三分类报告，`?case=rnn` 选择 RNN 序列建模报告。接口立即返回 `status = "parsing"` 的材料，后台异步抽取证据卡；前端轮询 `GET /api/materials/:id` 直到 `parsed`（支持 SSE，见上文）。
 
 返回：`{ ok: true, material: Material }`，其中 `material.isDemo = true`、`material.status = "parsing"`；完成后 `parseSource = "builtin-demo"`。
 
 ### GET /api/demo/report.pdf
-返回 `Content-Type: application/pdf` 的演示 PDF 原文，`Content-Disposition: inline; filename="demo-report.pdf"`，用于页面内「查看内置 PDF」。
+返回 `Content-Type: application/pdf` 的演示 PDF 原文，默认返回三分类报告，`?case=rnn` 返回 RNN 报告，用于页面内「查看内置 PDF」。
 
 ## 3. 材料上传与解析
 
@@ -212,7 +212,7 @@ data: {"ok":true,...}
 | 路径 | 页面 |
 |---|---|
 | `/` | 首页（Nuxt 风格产品页、演示模式入口、主题切换） |
-| `/app` | 上传材料页；`/app?demo=1` 自动载入内置演示报告 |
+| `/app` | 上传材料页；`/app?demo=1` 自动载入内置三分类演示报告，`/app?demo=rnn` 载入 RNN 报告 |
 | `/chat/:id` | 对话学习工作台（项目/证据卡/报告 + 对话与动作卡片） |
 | `/records` | 学习记录列表与删除（旧流程历史记录只保留列表/删除） |
 | `/teacher` | 教师视图（统计、共性问题、迁移题核对、人工复核） |

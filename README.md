@@ -38,7 +38,7 @@
 技术栈为 Go（Gin + GORM + SQLite）后端与 Vue 3 + Vite + TypeScript 前端，界面使用 Nuxt UI 4、Tailwind CSS 4 与 Lucide 图标，支持明亮与暗色两套主题（默认明亮）。
 
 - **覆盖范围**：内置 11 类机器学习实验任务与 24 条典型误区规则（与 `GET /api/meta` 同源），未命中时按「通用项目」处理，不强行套用分类指标检查；其余课程模块尚未覆盖。
-- **内置演示**：随服务端二进制打包两份演示 PDF（默认的 RNN 序列建模实验报告，以及校园报修工单三分类实验报告），用于演示解析、证据卡与对话流程。演示报告不代表平台对学习成效的测量。
+- **内置演示**：随服务端二进制打包两份演示 PDF（默认的校园报修工单三分类实验报告，以及 RNN 序列建模实验报告），用于演示解析、证据卡与对话流程。演示报告不代表平台对学习成效的测量。
 - **运行模式**：未配置大模型时以「规则模板模式」完整运行；配置任意 OpenAI 兼容 Chat Completions 服务后，模型深度参与证据抽取、诊断、提示、修正分析、迁移出题与评分、问答和摘要。所有输出都经过校验：解析或校验失败先自动带错误让模型修复重试；长度、问句收尾、缺失字段等格式性偏差由程序收敛或沿用规则基线，只有模型不可用、传输失败或严重错误时才回退规则版本并记录原因。
 
 > [!NOTE]
@@ -87,7 +87,7 @@
 
 8. **大模型接口 SSE 流式响应**。演示/上传材料、对话、对话动作与摘要导出等会触发大模型的接口均支持 `Accept: text/event-stream`：服务端持续推送 `progress` 阶段进度与 5 秒心跳；报告问答与摘要润色等纯文本能力还会把上游流式返回按 `delta` 事件逐 token 推给前端，对话页用临时气泡逐字显示，再以 `result`/`error` 事件给出完整校验结果，避免长耗时模型调用被网关按 30 秒回源超时截断；前端全部走 SSE 并在按钮或等待区展示当前阶段。结构化 JSON 能力需完整返回并通过数字有据、禁止泄题等校验，只发阶段进度与最终卡片。未带该请求头的客户端保持原 JSON 响应。详见 [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md)。
 9. **报告解析与证据卡**。本地解析支持 `.txt`、`.md/.markdown`、`.tex`（本地转 Markdown 并保留公式）、`.py`、`.ipynb`、`.json`、`.csv`、`.log`、`.html/.htm`、`.docx`；PDF、图片（`.png/.jpg/.jpeg/.bmp/.webp/.gif`）与旧版 Office/表格（`.doc/.ppt/.pptx/.xls/.xlsx`）通过外部 MinerU HTTP 服务解析。配置大模型时按章节分块由模型按固定 schema 抽取通用层（实验目标、核心声明、方法、数据、关键结果、局限、未决问题、证据类型、附件、核心声明摘录）与任务画像，每个字段带章节/原文摘录锚点，程序校验锚点存在与数字有据；表格指标与混淆矩阵仍由程序解析；失败或无 Key 回退规则抽取，证据卡标 `extractionSource` 与 `warnings`。解析结果先展示证据卡与默认折叠的报告正文预览。
-10. **内置演示模式**。首页「体验演示模式」或使用说明页按钮调用 `POST /api/demo/materials`，直接载入随服务端 `go:embed` 打包的演示报告 Markdown 与 PDF；材料返回 `parsing` 后由后台抽取证据卡，页面轮询材料状态。`/app?demo=1` 载入 RNN 序列建模报告，`/app?demo=classification` 载入校园报修工单三分类报告，页面可在两份报告间切换；`GET /api/demo/report.pdf?case=rnn|classification` 可内联查看 PDF。演示会话标记 `isDemo`，界面与统计分开标注。
+10. **内置演示模式**。首页「体验演示模式」或使用说明页按钮调用 `POST /api/demo/materials`，直接载入随服务端 `go:embed` 打包的演示报告 Markdown 与 PDF；材料返回 `parsing` 后由后台抽取证据卡，页面轮询材料状态。`/app?demo=1` 载入校园报修工单三分类报告，`/app?demo=rnn` 载入 RNN 序列建模报告，页面可在两份报告间切换；`POST /api/demo/materials` 默认创建三分类演示材料，`?case=rnn` 可显式选择 RNN；`GET /api/demo/report.pdf?case=classification|rnn` 可内联查看 PDF。演示会话标记 `isDemo`，界面与统计分开标注。
 11. **教师视图与人工复核留痕**。教师视图分为「总览」与「学习记录与复核」两个分区：总览含 KPI 卡、共性问题排行、按任务类型统计、智能体运行质量（回退率、引擎分布、最近回退）与迁移题来源/去重核对；记录工作台支持搜索、筛选与主从详情，并可给每条记录标「诊断成立／部分成立／诊断不成立」加 500 字内备注，机器诊断原样保留。复核结论进入会话、教师视图与按任务类型统计。见 `server/internal/api/teacher.go` 与 `server/internal/api/teacher_api_test.go`。
 12. **学习记录与隐私边界**。会话、消息、复核与智能体运行记录保存在本机 SQLite；支持删除单条与清空全部，不收集姓名、学号，不执行学生提交的代码。上传文件保存在本机 `server/data/materials`（可通过环境变量修改）。
 13. **工程质量门**。`make check` 跑后端 `go vet`、`go test ./...`、`go build` 与前端 Vitest、`vue-tsc --noEmit`、Vite 打包；GitHub Actions 跑同一套。真实浏览器界面冒烟脚本见 `scripts/ui-smoke.mjs`。
@@ -355,7 +355,7 @@ go run .
 学生端使用两页式流程（旧版填表入口、`/submit`、`/session/:id` 与对应组件已移除）：
 
 1. **首页 `/`**：Nuxt 风格产品页，展示定位、能力网格、五步流程与覆盖范围；「体验演示模式」入口；右上角可切换明亮/暗色主题并持久化到 `localStorage`。
-2. **上传解析页 `/app`**：只接收报告文件上传，不提供粘贴正文或填表入口。上传后先显示解析出的证据卡与默认折叠的报告正文，确认后创建会话并进入对话。首页与使用说明的「体验演示模式」跳转 `/app?demo=1`，自动调用 `POST /api/demo/materials` 载入 RNN 演示 PDF；`/app?demo=classification` 载入校园报修三分类演示 PDF，页面提供「查看内置 PDF」「上传自己的报告」「确认并进入对话」与报告切换按钮。
+2. **上传解析页 `/app`**：只接收报告文件上传，不提供粘贴正文或填表入口。上传后先显示解析出的证据卡与默认折叠的报告正文，确认后创建会话并进入对话。首页与使用说明的「体验演示模式」跳转 `/app?demo=1`，自动调用 `POST /api/demo/materials` 载入校园报修三分类演示 PDF；`/app?demo=rnn` 载入 RNN 演示 PDF，页面提供「查看内置 PDF」「上传自己的报告」「确认并进入对话」与报告切换按钮。
 3. **对话工作台 `/chat/:id`**：左侧展示项目与报告信息、证据卡和当前报告预览，右侧是对话消息与输入框。首条回复记作学生自己的实验解释并触发诊断；之后可以提问、请下一级提示、提交修正解释、进入迁移测试（独立作答后才显示评分与参考答案）、完成本次学习并导出学习摘要。演示会话顶部有「演示模式」提示与示例回答填充按钮。
 4. **学习记录 `/records`**：查看本机会话列表与删除单条/清空全部；由材料创建的记录可回到对话页，早期版本遗留的旧记录仅保留列表查看标题与删除。
 5. **教师视图 `/teacher`**：总览与学习记录复核两个分区。总览显示 KPI、共性问题、按任务类型统计、智能体运行质量与迁移题去重核对；记录与复核分区可搜索、筛选、查看学习轨迹与智能体运行，并保存人工复核。`?tab=records` 支持刷新与深链。
@@ -386,7 +386,7 @@ go run .
 |---|---|---|
 | `GET` | `/api/health` | 健康检查：服务名、版本、时间、运行时长、模型模式与本机记录数 |
 | `GET` | `/api/meta` | 产品信息、当前运行模式、步骤、诊断类别、规则库、覆盖范围、诚实声明与智能体元数据 |
-| `POST` | `/api/demo/materials?case=rnn\|classification` | 用内置演示报告创建可直接确认的演示材料（默认 `rnn`） |
+| `POST` | `/api/demo/materials?case=classification\|rnn` | 用内置演示报告创建可直接确认的演示材料（默认 `classification`） |
 | `GET` | `/api/demo/report.pdf?case=rnn\|classification` | 内联返回内置演示 PDF |
 | `POST` | `/api/materials` | 上传材料（`multipart/form-data`：`file` 必填，`title` 可选） |
 | `GET` | `/api/materials/:id` | 获取材料与解析状态，上传页轮询直至 `parsed` 或 `failed` |
@@ -424,8 +424,8 @@ BASE=http://127.0.0.1:8080
 curl -s "$BASE/api/health"
 curl -s "$BASE/api/meta"
 
-# 2. 创建内置演示材料（默认 RNN；三分类报告用 ?case=classification）
-curl -s -X POST "$BASE/api/demo/materials?case=classification" \
+# 2. 创建内置演示材料（默认三分类；RNN 报告用 ?case=rnn）
+curl -s -X POST "$BASE/api/demo/materials" \
   -H 'Content-Type: application/json' -d '{}'
 
 # 3. 使用返回的 material.id 创建会话
@@ -510,7 +510,7 @@ go run ./cmd/agent-eval
 - [x] 证据卡抽取（原文锚点、数字校验与规则回退）
 - [x] 对话式学习流程、智能体决策层与 `agent_runs` 运行记录
 - [x] 教师视图企业级仪表盘与人工复核留痕
-- [x] 内置 RNN 与校园报修三分类两份演示报告
+- [x] 内置校园报修三分类与 RNN 两份演示报告
 - [ ] 账号体系、班级管理与教务系统对接
 - [ ] PDF 与图片的本地解析能力（当前依赖外部 MinerU）
 - [ ] 扩展到更多课程模块与实验任务类型

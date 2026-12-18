@@ -58,7 +58,7 @@ const parseHeadline = computed(() => (isLocalParse.value ? '正在整理报告�
 const parsingPillLabel = computed(() => (isLocalParse.value ? '本地解析中' : 'MinerU 解析中'))
 const parseStepTitle = computed(() => (isLocalParse.value ? '本地解析报告正文' : 'MinerU 解析版面与文字'))
 const parseStepDesc = computed(() => (isLocalParse.value ? '正在提取文本、表格与公式并整理结构' : '正在识别页面、表格、公式与插图'))
-const demoLoadingDesc = computed(() => demoProgress.value || `正在读取《${demoLabel.value}》演示报告与证据卡。`)
+const demoLoadingDesc = computed(() => demoProgress.value || '正在准备报告正文与证据卡，通常几秒内完成。')
 
 const selectedFileKind = computed(() => describeFile(selectedFile.value?.name ?? '', selectedFile.value?.type ?? ''))
 const materialKind = computed(() => describeFile(material.value?.sourceName ?? '', material.value?.fileType ?? ''))
@@ -255,7 +255,7 @@ function resetMaterial(): void {
   fileInputKey.value += 1
 }
 
-const selectedDemo = computed(() => route.query.demo === 'classification' ? 'classification' : 'rnn')
+const selectedDemo = computed(() => route.query.demo === 'rnn' ? 'rnn' : 'classification')
 const demoLabel = computed(() => selectedDemo.value === 'classification' ? '校园报修工单三分类' : 'RNN 序列建模')
 
 async function loadDemoMaterial(): Promise<void> {
@@ -289,7 +289,7 @@ function exitDemo(): void {
 }
 
 function syncDemo(): void {
-  if (route.query.demo === '1' || route.query.demo === 'classification') {
+  if (route.query.demo === '1' || route.query.demo === 'classification' || route.query.demo === 'rnn') {
     void loadDemoMaterial()
   } else {
     demoLoading.value = false
@@ -340,14 +340,15 @@ onBeforeUnmount(stopPolling)
       {{ actionError }}
     </AlertBox>
 
-    <section v-if="demoLoading" class="card demo-loading" aria-live="polite">
-      <div class="demo-loading__visual" aria-hidden="true">
-        <span class="demo-loading__ring"></span>
-        <UIcon name="i-lucide-sparkles" />
+    <section v-if="demoLoading" class="card demo-loading" aria-live="polite" aria-busy="true">
+      <div class="demo-loading__icon" aria-hidden="true">
+        <UIcon name="i-lucide-file-text" />
       </div>
-      <div>
-        <h2 class="card__title">正在载入内置演示报告…</h2>
-        <p class="card__desc">{{ demoLoadingDesc }}</p>
+      <div class="demo-loading__body">
+        <p class="demo-loading__eyebrow">BUILT-IN DEMO · 内置演示</p>
+        <h2 class="demo-loading__title">正在载入《{{ demoLabel }}》演示报告</h2>
+        <p class="demo-loading__desc">{{ demoLoadingDesc }}</p>
+        <div class="demo-loading__bar" aria-hidden="true"><span></span></div>
       </div>
     </section>
 
@@ -508,7 +509,7 @@ onBeforeUnmount(stopPolling)
     <template v-else>
       <AlertBox v-if="isDemo" kind="info" title="演示模式">
         当前报告：{{ demoLabel }}。演示记录单独标注，仅用于教学演示。
-        <UButton :to="selectedDemo === 'classification' ? '/app?demo=1' : '/app?demo=classification'" color="primary" variant="link" size="sm" :disabled="confirming">
+        <UButton :to="selectedDemo === 'classification' ? '/app?demo=rnn' : '/app?demo=classification'" color="primary" variant="link" size="sm" :disabled="confirming">
           {{ selectedDemo === 'classification' ? '切换到 RNN 报告' : '切换到三分类报告' }}
         </UButton>
       </AlertBox>
@@ -802,36 +803,68 @@ onBeforeUnmount(stopPolling)
 .demo-loading {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 18px;
+  animation: cardRise 360ms var(--ease-out) both;
 }
 
-.demo-loading__visual {
-  position: relative;
+.demo-loading__icon {
   display: grid;
-  width: 42px;
-  height: 42px;
+  width: 48px;
+  height: 48px;
   flex: none;
   place-items: center;
   border: 1px solid var(--c-primary-line);
   border-radius: var(--r-sm);
   background: var(--c-primary-soft);
   color: var(--c-primary);
-  font-size: 18px;
+  font-size: 22px;
 }
 
-.demo-loading__ring {
-  position: absolute;
-  inset: -1px;
-  border: 1px solid var(--c-primary);
-  border-right-color: transparent;
-  border-radius: var(--r-sm);
-  animation: demoRing 1.5s linear infinite;
+.demo-loading__body {
+  flex: 1;
+  min-width: 0;
 }
 
-@keyframes demoRing {
-  to {
-    transform: rotate(360deg);
-  }
+.demo-loading__eyebrow {
+  margin: 0 0 4px;
+  color: var(--c-primary-strong);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.demo-loading__title {
+  margin: 0;
+  color: var(--c-ink);
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.demo-loading__desc {
+  margin: 4px 0 0;
+  color: var(--c-ink-3);
+  font-size: var(--fs-small);
+  line-height: 1.6;
+}
+
+.demo-loading__bar {
+  height: 3px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--c-surface-3);
+}
+
+.demo-loading__bar span {
+  display: block;
+  width: 32%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c-primary);
+  animation: progressSweep 1.6s var(--ease-in-out) infinite;
 }
 
 .upload-workbench {
@@ -2040,7 +2073,8 @@ onBeforeUnmount(stopPolling)
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .demo-loading__ring,
+  .demo-loading,
+  .demo-loading__bar span,
   .parsing-pill__dot,
   .scanner__caption-dot,
   .scan-sheet__lines span,

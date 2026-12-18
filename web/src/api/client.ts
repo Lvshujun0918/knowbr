@@ -218,7 +218,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getMeta: () => request<MetaResponse>('/api/meta'),
 
-  createDemoMaterial: (demo: DemoReport = 'rnn', onProgress?: ProgressHandler) =>
+  createDemoMaterial: (demo: DemoReport = 'classification', onProgress?: ProgressHandler) =>
     requestStream<MaterialResponse>(`/api/demo/materials${demoQuery(demo)}`, { method: 'POST', body: '{}' }, onProgress),
 
   // 上传报告材料（MinerU 外部解析）与两页对话流程
@@ -291,10 +291,10 @@ export const api = {
     }),
 }
 
-export type DemoReport = 'rnn' | 'classification'
+export type DemoReport = 'classification' | 'rnn'
 
 function demoQuery(demo: DemoReport): string {
-  return demo === 'classification' ? '?case=classification' : ''
+  return `?case=${demo}`
 }
 
 export const demoReportUrl = (demo: DemoReport) => `/api/demo/report.pdf${demoQuery(demo)}`

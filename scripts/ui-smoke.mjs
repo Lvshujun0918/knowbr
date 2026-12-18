@@ -181,7 +181,13 @@ try {
     "演示报告正文默认折叠",
     await waitFor(`document.body.innerText.includes("解析出的报告正文") && !!document.querySelector("details.report-details:not([open])")`),
   );
+  check("演示模式默认载入三分类报告", await contains("校园报修工单优先级三分类实验报告"));
   check("演示模式提供内置 PDF 查看入口", await contains("查看内置 PDF"));
+  check("切换到 RNN 演示报告", await clickText("切换到 RNN 报告"));
+  check(
+    "RNN 演示报告载入",
+    await waitFor(`document.body.innerText.includes("基于字符级循环神经网络 LSTM 与 Vanilla RNN 的对比研究") && document.querySelectorAll(".evidence-card").length > 0`, 15000),
+  );
   check("退出演示回到普通上传页", (await clickText("上传自己的报告")) && (await waitFor(`location.search === "" && document.body.innerText.includes("上传报告文件")`)));
 
   // 2. 首页 → 上传材料页

@@ -47,13 +47,13 @@ var classificationReport = demoReport{
 	pdf:        classificationPDF,
 }
 
-// 预览和创建材料使用同一个选择器；旧链接仍默认指向 RNN。
+// 预览和创建材料使用同一个选择器；默认使用三分类报告，RNN 报告通过 ?case=rnn 显式选择。
 func selectDemoReport(c *gin.Context) *demoReport {
 	switch c.Query("case") {
-	case "", "rnn":
-		return &rnnReport
-	case "classification":
+	case "", "classification":
 		return &classificationReport
+	case "rnn":
+		return &rnnReport
 	default:
 		fail(c, http.StatusBadRequest, "UNKNOWN_DEMO", "演示报告不存在。", "")
 		return nil

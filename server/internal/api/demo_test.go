@@ -27,14 +27,14 @@ func TestBuiltinDemoMaterialAndPDF(t *testing.T) {
 		t.Errorf("演示材料后台解析后应为 parsed，实际 %s", status)
 	}
 	title := digStr(t, body, "material", "title")
-	if !strings.Contains(title, "循环神经网络") {
-		t.Errorf("演示材料标题应来自内置报告，实际 %q", title)
+	if !strings.Contains(title, "三分类") {
+		t.Errorf("默认演示材料应来自三分类报告，实际 %q", title)
 	}
 	if ev := dig(body, "material", "evidence"); ev == nil {
 		t.Fatal("演示材料应生成证据卡")
 	}
-	if markdown := digStr(t, body, "material", "markdown"); !strings.Contains(markdown, "循环神经网络") {
-		t.Error("演示材料应包含报告正文")
+	if markdown := digStr(t, body, "material", "markdown"); !strings.Contains(markdown, "校园报修") {
+		t.Error("演示材料应包含三分类报告正文")
 	}
 
 	matID := digStr(t, body, "material", "id")
@@ -64,5 +64,18 @@ func TestBuiltinDemoMaterialAndPDF(t *testing.T) {
 	}
 	if !bytes.HasPrefix(pdfRec.Body.Bytes(), []byte("%PDF")) {
 		t.Error("返回内容应为 PDF")
+	}
+}
+
+// 显式指定 case=rnn 时仍可载入原 RNN 报告。
+func TestBuiltinDemoMaterialRNNCase(t *testing.T) {
+	h, _ := newMaterialTestHandler(t)
+	rec, body := do(t, h, http.MethodPost, "/api/demo/materials?case=rnn", map[string]any{})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("创建 RNN 演示材料失败：%d %s", rec.Code, rec.Body.String())
+	}
+	body = waitMaterialReady(t, h, body)
+	if title := digStr(t, body, "material", "title"); !strings.Contains(title, "循环神经网络") {
+		t.Errorf("显式 case=rnn 应返回 RNN 报告，实际 %q", title)
 	}
 }
