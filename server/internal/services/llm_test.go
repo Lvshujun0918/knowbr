@@ -187,6 +187,34 @@ func TestNumbersGrounded(t *testing.T) {
 	if !numbersGrounded("总样本 1000 个，准确率 90%。", allowed) {
 		t.Error("材料中出现过的数值应通过")
 	}
+	// 千分位写法与纯数字写法在核对时应视为同一个数值：
+	// 报告写「2,100」，模型回答写「2100」不能被误当成编造。
+	if !numbersGrounded("数据集包含 2100 张云图图像。", map[string]bool{"2,100": true}) {
+		t.Error("千分位数值 2,100 应允许回答写成 2100")
+	}
+	if !numbersGrounded("数据集包含 2,100 张云图图像。", map[string]bool{"2100": true}) {
+		t.Error("纯数字 2100 应允许回答写成 2,100")
+	}
+	if numbersGrounded("数据集包含 2101 张云图图像。", map[string]bool{"2,100": true}) {
+		t.Error("与 2,100 不同的数值仍应被拒绝")
+	}
+}
+
+// 回归：报告写「2,100 张」，模型回答写成「2100 张」时不应被数值校验拦下。
+func TestAnswerQuestionAcceptsThousandsSeparatorFromReport(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, chatBody("报告写明数据集包含 2100 张六类云图图像，这一样本量支持开展六分类模型比较。"))
+	})
+	defer srv.Close()
+	req := askFixture()
+	req.Report = "本文基于 Cloud-ImVN1.0 公开数据集，该数据集包含 2,100 张六类云图图像（晴空、花纹状云、薄白云、厚白云、厚暗云和卷层云）。"
+	if _, err := client.AnswerQuestion(context.Background(), req); err != nil {
+		t.Fatalf("报告里的 2,100 应允许回答写成 2100，实际被拦下：%v", err)
+	}
+	req.Evidence = &EvidenceCard{NumericFacts: []string{"数据集包含 2,100 张六类云图图像"}}
+	if _, err := client.AnswerQuestion(context.Background(), req); err != nil {
+		t.Fatalf("证据卡里的 2,100 应允许回答写成 2100，实际被拦下：%v", err)
+	}
 }
 
 // 回退原因要能解释具体是哪一类校验失败，而不是笼统的“调用失败”。

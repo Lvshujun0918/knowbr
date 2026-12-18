@@ -227,7 +227,7 @@ func quoteInSource(quote, source string) bool {
 func numbersGroundedInSource(text, source string) bool {
 	src := strings.NewReplacer(",", "", "，", "", " ", "", "\n", "").Replace(source)
 	for _, num := range numberInText.FindAllString(text, -1) {
-		if !strings.Contains(src, num) {
+		if !strings.Contains(src, normalizeNumber(num)) {
 			return false
 		}
 	}

@@ -108,7 +108,8 @@ var (
 	mdListMarker   = regexp.MustCompile(`^(?:[-*+]\s+|\d+[.、)]\s*)`)
 	mdFrontTitle   = regexp.MustCompile(`(?m)^title:\s*["']?([^"'\n]+)["']?\s*$`)
 	modelNameRegex = regexp.MustCompile(`(?i)\b(ResNet-?\d+|MobileNetV\d(?:-Small)?|CloudCNN|SimpleCNN|(?:[A-Za-z0-9]+)?CNN|MLP|LSTM|GRU|Transformer|BERT|LLaMA[\w-]*|Qwen[\w-]*|KNN|SVM|XGBoost|Random\s*Forest)\b`)
-	numberInText   = regexp.MustCompile(`\d+(?:\.\d+)?`)
+	// 数字匹配把千分位写法（2,100 / 2，100）视为一个整体，避免和纯数字写法（2100）核对时误判。
+	numberInText = regexp.MustCompile(`\d{1,3}(?:[,，]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`)
 )
 
 var evidenceTypeDefs = []struct {
@@ -1050,9 +1051,18 @@ func evidenceNumberSet(card *EvidenceCard) map[string]bool {
 	return set
 }
 
+// numberSeparators 去掉千分位逗号，使 2,100、2，100 与 2100 在数值核对时等价。
+var numberSeparators = strings.NewReplacer(",", "", "，", "")
+
+func normalizeNumber(raw string) string {
+	return numberSeparators.Replace(raw)
+}
+
 func addNumberVariants(set map[string]bool, raw string) {
+	norm := normalizeNumber(raw)
 	set[raw] = true
-	v, err := strconv.ParseFloat(raw, 64)
+	set[norm] = true
+	v, err := strconv.ParseFloat(norm, 64)
 	if err != nil {
 		return
 	}
@@ -1075,10 +1085,11 @@ func addNumberVariants(set map[string]bool, raw string) {
 }
 
 func numberInEvidence(n string, set map[string]bool) bool {
-	if set[n] {
+	norm := normalizeNumber(n)
+	if set[n] || set[norm] {
 		return true
 	}
-	if v, err := strconv.ParseFloat(n, 64); err == nil {
+	if v, err := strconv.ParseFloat(norm, 64); err == nil {
 		for _, f := range []string{
 			strconv.FormatFloat(v, 'f', -1, 64),
 			strconv.FormatFloat(v*100, 'f', -1, 64),

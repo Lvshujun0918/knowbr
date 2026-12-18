@@ -10,7 +10,6 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -352,7 +351,8 @@ func (c *LLMClient) EnhanceSummary(ctx context.Context, summary Summary, session
 	return out, nil
 }
 
-var numberPatternLLM = regexp.MustCompile(`\d+(?:\.\d+)?`)
+// numberPatternLLM 与证据抽取共用数字正则，千分位写法按一个数值整体匹配。
+var numberPatternLLM = numberInText
 
 func allowedNumbers(diag Diagnosis, in DiagnoseInput) map[string]bool {
 	set := map[string]bool{}
@@ -411,13 +411,16 @@ func numbersGrounded(text string, allowed map[string]bool) bool {
 // ungroundedNumber 返回第一个不在允许范围内的数字，供回退原因使用，便于定位模型具体编造了什么。
 func ungroundedNumber(text string, allowed map[string]bool) (string, string) {
 	for _, m := range numberPatternLLM.FindAllString(text, -1) {
-		if allowed[m] {
+		norm := normalizeNumber(m)
+		if allowed[m] || allowed[norm] {
 			continue
 		}
-		if v, err := strconv.ParseFloat(m, 64); err == nil {
+		if v, err := strconv.ParseFloat(norm, 64); err == nil {
 			matched := false
 			for k := range allowed {
-				if av, err := strconv.ParseFloat(k, 64); err == nil && math.Abs(av-v) < 1e-9 {
+				// 允许写成带千分位的数值，也允许 0.95 与 95% 这类等价写法。
+				av, err := strconv.ParseFloat(normalizeNumber(k), 64)
+				if err == nil && math.Abs(av-v) < 1e-9 {
 					matched = true
 					break
 				}
@@ -429,7 +432,7 @@ func ungroundedNumber(text string, allowed map[string]bool) (string, string) {
 		// 只放行单个数字：它们通常是“第 3 轮”“2 类”这类序数与数量表达，不构成指标。
 		// 两位及以上的数值必须能在学生提交的材料或规则引擎文本中找到，
 		// 因此“准确率 97%”这类编造的两位数指标会被拦住并回退规则模式。
-		if len(m) == 1 {
+		if len(norm) == 1 {
 			continue
 		}
 		return m, text
