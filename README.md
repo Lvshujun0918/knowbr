@@ -128,6 +128,8 @@ cd ../server && go run .      # 后端会自动托管 ../web/dist，访问 http:
 
 后端在检测到 `web/dist/index.html` 存在时托管前端静态资源，并支持单页应用回退。
 
+页脚右下角显示构建时的提交短哈希（完整哈希在悬浮提示中）。本地构建自动读取 `git rev-parse HEAD`；GitHub Actions 在 CI 打包与镜像发布时通过环境变量/构建参数 `APP_COMMIT` 传入当次 `github.sha`，本地 Docker 可用 `make docker-up` 自动传入。
+
 ### 2.4 直接拉取 GitHub Actions 构建的镜像
 
 每次推送到 `main` 或打 `v*` 标签，`.github/workflows/release.yml` 会构建镜像并推到 GitHub Container Registry。镜像发布在 `ghcr.io`，国内拉取走南京大学镜像站 `ghcr.nju.edu.cn`（同一路径的只读代理）：
