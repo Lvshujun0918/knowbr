@@ -7,6 +7,8 @@ COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 COPY web/ ./
+ARG APP_COMMIT=""
+ENV APP_COMMIT=${APP_COMMIT}
 RUN pnpm build
 
 FROM golang:1.25-bookworm AS server-build

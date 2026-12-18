@@ -56,4 +56,6 @@ jobs:
       - name: 单元测试
         run: pnpm test
       - name: 类型检查与打包
+        env:
+          APP_COMMIT: ${{ github.sha }}
         run: pnpm build

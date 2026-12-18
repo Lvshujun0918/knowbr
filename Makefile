@@ -5,6 +5,7 @@
 SHELL := /bin/bash
 SERVER_DIR := server
 WEB_DIR := web
+APP_COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null)
 
 .PHONY: help check check-server check-web test vet build web-install web-test web-build smoke run dev docker-up clean
 
@@ -59,7 +60,7 @@ dev:
 	@echo "  cd $(WEB_DIR) && pnpm dev"
 
 docker-up:
-	docker compose up -d --build --wait
+	APP_COMMIT="$(APP_COMMIT)" docker compose up -d --build --wait
 
 clean:
 	rm -f $(SERVER_DIR)/server
