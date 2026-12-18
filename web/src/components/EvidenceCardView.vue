@@ -22,13 +22,6 @@ const hasSideSections = computed(
     (props.evidence.limitations?.length ?? 0) > 0 || (props.evidence.openQuestions?.length ?? 0) > 0,
 )
 
-function plainLabel(value: string | undefined): string {
-  return (value ?? '')
-    .replace(/\*\*(.+?)\*\*/g, '$1')
-    .replace(/\*\*/g, '')
-    .replace(/`/g, '')
-    .trim()
-}
 </script>
 
 <template>
@@ -98,9 +91,9 @@ function plainLabel(value: string | undefined): string {
         <li v-for="(r, i) in evidence.keyResults" :key="i">
           <span class="evidence-card__result-mark" aria-hidden="true"></span>
           <div class="evidence-card__result-body">
-            <span class="evidence-card__label">{{ plainLabel(r.label) }}</span>
+            <span class="evidence-card__label" v-html="inline(r.label)"></span>
             <span class="evidence-card__value" v-html="inline(r.value)"></span>
-            <span v-if="r.source" class="evidence-card__source">{{ plainLabel(r.source) }}</span>
+            <span v-if="r.source" class="evidence-card__source" v-html="inline(r.source)"></span>
           </div>
         </li>
       </ul>
@@ -381,7 +374,9 @@ function plainLabel(value: string | undefined): string {
 }
 
 .evidence-card__field dd :deep(.katex),
-.evidence-card__value :deep(.katex) {
+.evidence-card__label :deep(.katex),
+.evidence-card__value :deep(.katex),
+.evidence-card__source :deep(.katex) {
   font-size: 1em;
 }
 

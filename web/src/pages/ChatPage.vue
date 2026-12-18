@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, ApiError, exportUrl } from '../api/client'
 import { errorMessage } from '../lib/utils'
-import { renderReportInline } from '../lib/report'
+import { renderReportInline, renderReportText } from '../lib/report'
 import type {
   ChatAgentInfo,
   ChatMessage,
@@ -36,6 +36,9 @@ const listRef = ref<HTMLDivElement | null>(null)
 
 const DEMO_STARTER =
   '我认为 LSTM 的训练损失从 1.72 平稳下降到 1.42，说明训练稳定、梯度裁剪有效，模型可以直接用于任意长度的文本生成。'
+
+const inline = (text: string | undefined | null): string => renderReportInline(text ?? '')
+const rich = (text: string | undefined | null): string => renderReportText(text ?? '')
 
 const evidence = computed(() => session.value?.material?.evidence ?? null)
 const reportMarkdown = computed(() => session.value?.material?.markdown ?? '')
@@ -207,11 +210,11 @@ watch(
           <dl class="project-facts">
             <template v-if="session.experiment.experimentGoal">
               <dt>目标</dt>
-              <dd v-html="renderReportInline(session.experiment.experimentGoal)"></dd>
+              <dd v-html="inline(session.experiment.experimentGoal)"></dd>
             </template>
             <template v-if="session.experiment.datasetDescription">
               <dt>数据</dt>
-              <dd v-html="renderReportInline(session.experiment.datasetDescription)"></dd>
+              <dd v-html="inline(session.experiment.datasetDescription)"></dd>
             </template>
             <template v-if="session.material">
               <dt>来源</dt>
@@ -243,9 +246,11 @@ watch(
         <div ref="listRef" class="chat-messages" aria-live="polite">
           <div v-for="msg in messages" :key="msg.id" class="chat-row" :class="`chat-row--${msg.role}`">
             <template v-if="msg.kind === 'text'">
-              <div class="chat-bubble" :class="msg.role === 'user' ? 'chat-bubble--user' : 'chat-bubble--assistant'">
-                {{ msg.content }}
-              </div>
+              <div
+                class="chat-bubble rich-text"
+                :class="msg.role === 'user' ? 'chat-bubble--user' : 'chat-bubble--assistant'"
+                v-html="rich(msg.content)"
+              ></div>
             </template>
 
             <template v-else-if="msg.kind === 'diagnosis'">
@@ -254,16 +259,20 @@ watch(
                   <span>学习诊断 · {{ asDiagnosis(msg).taskTypeLabel }}</span>
                   <span class="msg-card__muted">{{ asDiagnosis(msg).masteryLabel }}</span>
                 </header>
-                <p class="msg-card__main">{{ asDiagnosis(msg).mainIssue }}</p>
-                <p v-if="asDiagnosis(msg).reasoning" class="msg-card__text">{{ asDiagnosis(msg).reasoning }}</p>
+                <div class="msg-card__main rich-text" v-html="rich(asDiagnosis(msg).mainIssue)"></div>
+                <div v-if="asDiagnosis(msg).reasoning" class="msg-card__text rich-text" v-html="rich(asDiagnosis(msg).reasoning)"></div>
                 <ul v-if="(asDiagnosis(msg).claims ?? []).length > 0" class="msg-card__list">
                   <li v-for="c in asDiagnosis(msg).claims ?? []" :key="c.id">
-                    <strong>{{ c.statusLabel }}</strong>：{{ c.quote }}
-                    <div class="msg-card__muted">{{ c.judgment }}</div>
-                    <div v-if="c.nextQuestion" class="msg-card__muted">追问：{{ c.nextQuestion }}</div>
+                    <strong>{{ c.statusLabel }}</strong>：<span v-html="inline(c.quote)"></span>
+                    <div class="msg-card__muted rich-text" v-html="rich(c.judgment)"></div>
+                    <div v-if="c.nextQuestion" class="msg-card__muted rich-text">
+                      <span>追问：</span><span v-html="inline(c.nextQuestion)"></span>
+                    </div>
                   </li>
                 </ul>
-                <p v-if="asDiagnosis(msg).nextStep" class="msg-card__next">下一步：{{ asDiagnosis(msg).nextStep }}</p>
+                <div v-if="asDiagnosis(msg).nextStep" class="msg-card__next rich-text">
+                  <span>下一步：</span><span v-html="inline(asDiagnosis(msg).nextStep)"></span>
+                </div>
               </article>
             </template>
 
@@ -273,9 +282,13 @@ watch(
                   <span>第 {{ asHint(msg).level }} 级提示</span>
                   <span class="msg-card__muted">{{ asHint(msg).source === 'llm' ? '大模型组织' : '规则模板' }}</span>
                 </header>
-                <p class="msg-card__main">{{ asHint(msg).content }}</p>
-                <p v-if="asHint(msg).why" class="msg-card__muted">为什么给这条：{{ asHint(msg).why }}</p>
-                <p v-if="asHint(msg).targetKnowledge" class="msg-card__muted">针对知识点：{{ asHint(msg).targetKnowledge }}</p>
+                <div class="msg-card__main rich-text" v-html="rich(asHint(msg).content)"></div>
+                <div v-if="asHint(msg).why" class="msg-card__muted rich-text">
+                  <span>为什么给这条：</span><span v-html="inline(asHint(msg).why)"></span>
+                </div>
+                <div v-if="asHint(msg).targetKnowledge" class="msg-card__muted rich-text">
+                  <span>针对知识点：</span><span v-html="inline(asHint(msg).targetKnowledge)"></span>
+                </div>
               </article>
             </template>
 
@@ -285,13 +298,13 @@ watch(
                   <span>修正反馈</span>
                   <span class="msg-card__muted">{{ revisionProgressLabel[asRevision(msg).revision?.progress] || asRevision(msg).revision?.progress }}</span>
                 </header>
-                <p class="msg-card__main">{{ asRevision(msg).revision?.feedback }}</p>
+                <div class="msg-card__main rich-text" v-html="rich(asRevision(msg).revision?.feedback)"></div>
                 <ul v-if="(asRevision(msg).revision?.points ?? []).length > 0" class="msg-card__list">
-                  <li v-for="(p, i) in asRevision(msg).revision?.points ?? []" :key="i">{{ p }}</li>
+                  <li v-for="(p, i) in asRevision(msg).revision?.points ?? []" :key="i" v-html="inline(p)"></li>
                 </ul>
-                <p v-if="(asRevision(msg).revision?.missingKeywords ?? []).length > 0" class="msg-card__muted">
-                  还可以补充：{{ (asRevision(msg).revision?.missingKeywords ?? []).join('、') }}
-                </p>
+                <div v-if="(asRevision(msg).revision?.missingKeywords ?? []).length > 0" class="msg-card__muted rich-text">
+                  <span>还可以补充：</span><span v-html="inline((asRevision(msg).revision?.missingKeywords ?? []).join('、'))"></span>
+                </div>
               </article>
             </template>
 
@@ -301,12 +314,12 @@ watch(
                   <span>迁移测试 · {{ asTransfer(msg).topic }}</span>
                   <span class="msg-card__muted">{{ asTransfer(msg).taskTypeLabel }}</span>
                 </header>
-                <p class="msg-card__text">{{ asTransfer(msg).context }}</p>
-                <p class="msg-card__main">{{ asTransfer(msg).question }}</p>
+                <div class="msg-card__text rich-text" v-html="rich(asTransfer(msg).context)"></div>
+                <div class="msg-card__main rich-text" v-html="rich(asTransfer(msg).question)"></div>
                 <ul v-if="(asTransfer(msg).rubric ?? []).length > 0" class="msg-card__list msg-card__list--inline">
-                  <li v-for="r in asTransfer(msg).rubric ?? []" :key="r.code">{{ r.title }}</li>
+                  <li v-for="r in asTransfer(msg).rubric ?? []" :key="r.code" v-html="inline(r.title)"></li>
                 </ul>
-                <p class="msg-card__muted">{{ asTransfer(msg).answerRequirement }}</p>
+                <div class="msg-card__muted rich-text" v-html="inline(asTransfer(msg).answerRequirement)"></div>
                 <div class="transfer-answer">
                   <UTextarea
                     v-model="transferAnswers[msg.id]"
@@ -326,7 +339,7 @@ watch(
                     提交答案
                   </UButton>
                 </div>
-                <p class="msg-card__muted">{{ asTransfer(msg).disclaimer }}</p>
+                <div class="msg-card__muted rich-text" v-html="inline(asTransfer(msg).disclaimer)"></div>
               </article>
             </template>
 
@@ -338,17 +351,18 @@ watch(
                 </header>
                 <ul v-if="(asTransfer(msg).rubricFeedback ?? []).length > 0" class="msg-card__list">
                   <li v-for="f in asTransfer(msg).rubricFeedback ?? []" :key="f.code">
-                    <strong>{{ f.score }} / {{ f.maxScore }}</strong> {{ f.title }}：{{ f.reason }}
+                    <strong>{{ f.score }} / {{ f.maxScore }}</strong>
+                    <span v-html="inline(f.title)"></span>：<span v-html="inline(f.reason)"></span>
                   </li>
                 </ul>
                 <details v-if="asTransfer(msg).referenceAnswer" class="msg-card__details">
                   <summary>参考答案与要点</summary>
-                  <p class="msg-card__text">{{ asTransfer(msg).referenceAnswer }}</p>
+                  <div class="msg-card__text rich-text" v-html="rich(asTransfer(msg).referenceAnswer)"></div>
                   <ul v-if="(asTransfer(msg).expectedPoints ?? []).length > 0" class="msg-card__list">
-                    <li v-for="(p, i) in asTransfer(msg).expectedPoints ?? []" :key="i">{{ p }}</li>
+                    <li v-for="(p, i) in asTransfer(msg).expectedPoints ?? []" :key="i" v-html="inline(p)"></li>
                   </ul>
                 </details>
-                <p class="msg-card__muted">{{ asTransfer(msg).disclaimer }}</p>
+                <div class="msg-card__muted rich-text" v-html="inline(asTransfer(msg).disclaimer)"></div>
               </article>
             </template>
 
@@ -358,10 +372,10 @@ watch(
                   <span>学习反馈</span>
                   <span class="msg-card__muted">{{ asSummary(msg).summary?.modeLabel }}</span>
                 </header>
-                <p class="msg-card__main">{{ asSummary(msg).summary?.mainIssue }}</p>
-                <p class="msg-card__text">{{ asSummary(msg).summary?.teacherSummary }}</p>
+                <div class="msg-card__main rich-text" v-html="rich(asSummary(msg).summary?.mainIssue)"></div>
+                <div class="msg-card__text rich-text" v-html="rich(asSummary(msg).summary?.teacherSummary)"></div>
                 <ul v-if="(asSummary(msg).summary?.studentNextSteps ?? []).length > 0" class="msg-card__list">
-                  <li v-for="(s, i) in asSummary(msg).summary?.studentNextSteps ?? []" :key="i">{{ s }}</li>
+                  <li v-for="(s, i) in asSummary(msg).summary?.studentNextSteps ?? []" :key="i" v-html="inline(s)"></li>
                 </ul>
                 <div class="summary-actions">
                   <UButton :href="exportUrl(session.id, 'md')" download color="neutral" variant="outline" size="sm" icon="i-lucide-download">导出 Markdown</UButton>
@@ -656,6 +670,70 @@ watch(
   flex-wrap: wrap;
   gap: 4px 14px;
   padding-left: 18px;
+}
+.rich-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rich-text :deep(p) {
+  margin: 0 0 0.45em;
+}
+.rich-text :deep(p:last-child) {
+  margin-bottom: 0;
+}
+.rich-text :deep(ul),
+.rich-text :deep(ol) {
+  margin: 0.3em 0 0.45em;
+  padding-left: 1.25em;
+  display: grid;
+  gap: 4px;
+}
+.rich-text :deep(li) {
+  line-height: inherit;
+}
+.rich-text :deep(code) {
+  padding: 1px 4px;
+  border: 1px solid var(--c-line);
+  border-radius: 3px;
+  background: var(--c-surface-2);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.rich-text :deep(pre) {
+  margin: 0.45em 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface-2);
+  font-size: var(--fs-caption);
+}
+.rich-text :deep(pre code) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.rich-text :deep(.report-math-block) {
+  margin: 8px 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
+.rich-text :deep(.report-math-inline) {
+  white-space: nowrap;
+}
+.rich-text :deep(.katex) {
+  font-size: 1em;
+}
+.msg-card__main.rich-text,
+.msg-card__text.rich-text,
+.msg-card__muted.rich-text,
+.msg-card__next.rich-text {
+  white-space: normal;
+}
+.chat-bubble.rich-text {
+  white-space: normal;
 }
 .msg-card__details summary {
   cursor: pointer;

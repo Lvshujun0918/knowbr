@@ -117,18 +117,40 @@ md.renderer.rules.table_close = () => '</table></div>'
 md.renderer.rules.image = (tokens, idx) => {
   const token = tokens[idx]
   const src = String(token?.attrGet('src') ?? '')
-  const alt = escapeHtml((token?.children ?? []).map((child) => child.content ?? (child.type === 'softbreak' ? ' ' : '')).join(''))
+  const rawAlt = (token?.children ?? [])
+    .map((child) => {
+      if (child.type === 'math_inline') return `$${child.content ?? ''}$`
+      return child.content ?? (child.type === 'softbreak' ? ' ' : '')
+    })
+    .join('')
+    .trim()
+  const alt = escapeHtml(rawAlt)
+  const caption = renderReportInline(rawAlt)
   if (/^(https?:\/\/|data:image\/)/i.test(src)) {
-    return `<figure class="report-figure"><img src="${escapeHtml(src)}" alt="${alt}" loading="lazy" /><figcaption>${alt}</figcaption></figure>`
+    return `<figure class="report-figure"><img src="${escapeHtml(src)}" alt="${alt}" loading="lazy" /><figcaption>${caption}</figcaption></figure>`
   }
-  return alt ? `<span class="report-figure-note">图：${alt}</span>` : ''
+  return rawAlt ? `<span class="report-figure-note">图：${caption}</span>` : ''
 }
 
-/** 把 \(...\) 与 \[...\] 归一成 $ / $$，再交给 markdown-it 渲染。 */
+/** 把 Markdown 里的 LaTeX 公式环境与 \(...\) / \[...\] 归一成 $ / $$，再交给 markdown-it 渲染。 */
 function normalizeMathDelimiters(source: string): string {
-  return source
+  let out = source
+  out = out.replace(/\\begin\{(align\*?|eqnarray\*?)\}([\s\S]*?)\\end\{\1\}/g, (_m, _env: string, body: string) => {
+    const cleaned = body.replace(/\\label\{[^{}]*\}/g, '').trim()
+    return `\n$$\n\\begin{aligned}\n${cleaned}\n\\end{aligned}\n$$\n`
+  })
+  out = out.replace(/\\begin\{(gather\*?|multline\*?)\}([\s\S]*?)\\end\{\1\}/g, (_m, _env: string, body: string) => {
+    const cleaned = body.replace(/\\label\{[^{}]*\}/g, '').trim()
+    return `\n$$\n\\begin{gathered}\n${cleaned}\n\\end{gathered}\n$$\n`
+  })
+  out = out.replace(/\\begin\{(equation\*?|displaymath|math)\}([\s\S]*?)\\end\{\1\}/g, (_m, _env: string, body: string) => {
+    const cleaned = body.replace(/\\label\{[^{}]*\}/g, '').trim()
+    return `\n$$\n${cleaned}\n$$\n`
+  })
+  out = out
     .replace(/\\\[([\s\S]+?)\\\]/g, (_m, body: string) => `\n$$\n${body.trim()}\n$$\n`)
     .replace(/\\\(([\s\S]+?)\\\)/g, (_m, body: string) => `$${body.trim()}$`)
+  return out
 }
 
 export function looksLikeLatex(source: string, fileType?: string): boolean {
@@ -365,8 +387,14 @@ export function renderReportInline(content: string): string {
   const source = (content ?? '').trim()
   if (source === '') return ''
   const normalized = normalizeMathDelimiters(source).replace(/\$\$([\s\S]+?)\$\$/g, (_m, body: string) => {
-    const single = body.replace(/\\begin\{aligned\}|\\end\{aligned\}/g, '').replace(/\n+/g, ' ').trim()
-    return `$${single}$`
+    return `$${body.replace(/\n+/g, ' ').trim()}$`
   })
   return md.renderInline(normalized)
+}
+
+/** 渲染对话卡片/气泡中的 Markdown 段落与公式（允许段落、列表、代码块与块级公式）。 */
+export function renderReportText(content: string): string {
+  const source = (content ?? '').replace(/\r\n/g, '\n').trim()
+  if (source === '') return ''
+  return md.render(normalizeMathDelimiters(source))
 }

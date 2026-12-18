@@ -246,3 +246,32 @@ func TestGenericMaterialFlagsNumberNotInReport(t *testing.T) {
 		t.Errorf("应指出 97 在报告中无出处：%+v", diag.Claims)
 	}
 }
+
+func TestEvidenceListStrippingKeepsMarkdownBold(t *testing.T) {
+	condensed := condenseText("**表 2：训练损失**\n- **梯度裁剪** 有效\n1. **LSTM** 优于 Vanilla RNN", 1000)
+	for _, want := range []string{"**表 2：训练损失**", "**梯度裁剪** 有效", "**LSTM** 优于 Vanilla RNN"} {
+		if !strings.Contains(condensed, want) {
+			t.Errorf("condenseText 应保留成对加粗标记 %q，实际 %q", want, condensed)
+		}
+	}
+	if strings.Contains(condensed, "* **") {
+		t.Errorf("列表标记应被剥离，实际 %q", condensed)
+	}
+	bullets := extractBullets("- **梯度裁剪** 有效\n1. **表 2：损失**", 4)
+	if len(bullets) != 2 || !strings.HasPrefix(bullets[0], "**梯度裁剪**") || !strings.HasPrefix(bullets[1], "**表 2：损失**") {
+		t.Errorf("extractBullets 应保留成对加粗，实际 %#v", bullets)
+	}
+}
+
+func TestTruncateTextDropsDanglingMath(t *testing.T) {
+	got := truncateText("温度关系 $P(i) \\propto \\exp(z_i/T)$ 一致，极端 $T = 1.5 时分布", 34)
+	if strings.Count(got, "$")%2 != 0 {
+		t.Errorf("截断后不应留下未配对的 $：%q", got)
+	}
+	if strings.Contains(got, "$T = 1.5") {
+		t.Errorf("被截断的半截公式应被去掉：%q", got)
+	}
+	if !strings.HasSuffix(got, "…") {
+		t.Errorf("截断结果应以省略号结尾：%q", got)
+	}
+}
