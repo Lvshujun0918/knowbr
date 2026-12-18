@@ -54,6 +54,7 @@ func (s *Server) runChatAgentStep(ctx context.Context, sess *models.Session, req
 	ctx = s.withCapabilityObserver(ctx, sess.ID)
 	in := s.agentInput(sess)
 	in.RequestedAction = requestedAction
+	services.ReportProgress(ctx, "agent", "正在决定下一步学习动作…")
 	result := s.agent.Decide(ctx, in, nil)
 	step := result.Step
 

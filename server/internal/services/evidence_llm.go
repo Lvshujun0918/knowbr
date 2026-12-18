@@ -278,6 +278,7 @@ func ExtractEvidenceWithLLM(ctx context.Context, c *LLMClient, markdown, fallbac
 	filled := map[string]bool{}
 	var lastErr error
 	for i, chunk := range chunks {
+		ReportProgress(ctx, "evidence", fmt.Sprintf("正在抽取证据卡（第 %d/%d 部分）…", i+1, len(chunks)))
 		in := evidenceExtractIn{Chunk: chunk, Profiles: profiles, Part: fmt.Sprintf("第 %d/%d 部分", i+1, len(chunks))}
 		out, err := ExecuteCapability(ctx, c, evidenceExtractCapability, in)
 		if err != nil {

@@ -154,11 +154,12 @@ func (s *Server) createUploadedMaterial(c *gin.Context) {
 			c.JSON(200, gin.H{"ok": true, "material": materialDTO(m)})
 			return
 		}
-		s.finalizeMaterial(s.withCapabilityObserver(c.Request.Context(), m.ID), m, markdown, "local-"+strings.TrimPrefix(ext, "."))
+		m.Markdown = services.NormalizeReportMarkdown(markdown)
 		if err := s.store.CreateMaterial(m); err != nil {
 			fail(c, 500, "INTERNAL", "保存材料失败："+err.Error(), "")
 			return
 		}
+		go s.finalizeMaterialAsync(m.ID, markdown, "local-"+strings.TrimPrefix(ext, "."))
 		c.JSON(200, gin.H{"ok": true, "material": materialDTO(m)})
 		return
 	}
@@ -182,6 +183,21 @@ func (s *Server) createUploadedMaterial(c *gin.Context) {
 	filePath := savedPath
 	go s.parseMaterialAsync(materialID, filePath, fileName)
 	c.JSON(200, gin.H{"ok": true, "material": materialDTO(m)})
+}
+
+// finalizeMaterialAsync 在后台完成证据卡抽取与材料落库；演示材料与本地文本上传共用，
+// 避免大模型多块抽取阻塞 HTTP 请求而触发网关超时。
+func (s *Server) finalizeMaterialAsync(materialID, markdown, parseSource string) {
+	ctx, cancel := context.WithTimeout(context.Background(), materialParseTimeout+30*time.Second)
+	defer cancel()
+	ctx = s.withCapabilityObserver(ctx, materialID)
+	m, err := s.store.GetMaterial(materialID)
+	if err != nil {
+		return
+	}
+	s.finalizeMaterial(ctx, m, markdown, parseSource)
+	m.UpdatedAt = time.Now().UTC()
+	_ = s.store.SaveMaterial(m)
 }
 
 func (s *Server) parseMaterialAsync(materialID, filePath, fileName string) {

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"knowbr/server/internal/models"
+	"knowbr/server/internal/services"
 )
 
 // 内置演示报告：随服务端二进制打包的 PDF 与预先解析好的 Markdown。
@@ -77,12 +78,13 @@ func (s *Server) CreateDemoMaterial(c *gin.Context) {
 		Size:       int64(len(report.pdf)),
 		Status:     models.MaterialParsing,
 		IsDemo:     true,
+		Markdown:   services.NormalizeReportMarkdown(report.markdown),
 	}
-	s.finalizeMaterial(s.withCapabilityObserver(c.Request.Context(), m.ID), m, report.markdown, "builtin-demo")
 	if err := s.store.CreateMaterial(m); err != nil {
 		fail(c, 500, "INTERNAL", "保存演示材料失败："+err.Error(), "")
 		return
 	}
+	go s.finalizeMaterialAsync(m.ID, report.markdown, "builtin-demo")
 	c.JSON(200, gin.H{"ok": true, "material": materialDTO(m)})
 }
 

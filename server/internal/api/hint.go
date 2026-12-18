@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
@@ -70,6 +71,7 @@ func (s *Server) buildHint(ctx context.Context, sess *models.Session, level int,
 		return hint, newState, nil
 	}
 
+	services.ReportProgress(ctx, "hint", "正在生成第 "+strconv.Itoa(level)+" 级提示…")
 	llmCtx, cancel := context.WithTimeout(ctx, hintLLMTimeout)
 	defer cancel()
 	enhanced, err := services.GenerateHintWithLLM(llmCtx, s.llm, req, hint)

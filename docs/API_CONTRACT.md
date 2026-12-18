@@ -2,13 +2,38 @@
 
 后端：Go + Gin + GORM(SQLite)，默认 `http://127.0.0.1:8080`。
 前端开发服务器通过 Vite 代理 `/api` 到 `http://127.0.0.1:8080`。
-所有接口返回 JSON，成功为 `{"ok":true,...}`；失败统一为：
+普通接口返回 JSON，成功为 `{"ok":true,...}`；失败统一为：
 
 ```json
 { "ok": false, "error": { "code": "MATERIAL_NOT_FOUND", "field": "id", "message": "中文可读提示", "detail": "" } }
 ```
 
-数组字段在为空时返回 `[]`，可选对象未产生时整个字段省略。接口只保留对话式学习流程：旧版 `POST /api/sessions`、`/api/demo-cases`、`/api/metrics/compute`、`/hints`、`/revisions`、`/ask`、`/transfer/*` 与大部分 `/agent/*` 已移除；保留 `GET /api/sessions/:id/agent/runs` 用于回放决策运行。
+数组字段在为空时返回 `[]`，可选对象未产生时整个字段省略。
+
+### 大模型接口的 SSE 流式响应
+
+会触发大模型的接口都支持 Server-Sent Events：请求头带 `Accept: text/event-stream` 时返回 `Content-Type: text/event-stream; charset=utf-8`，服务端每 5 秒发送心跳进度，避免长耗时请求被 EdgeOne 等网关按 30 秒回源超时截断。未带该 Accept 头的客户端仍保持原 JSON 响应。
+
+适用接口：`POST /api/demo/materials`、`POST /api/materials`、`POST /api/sessions/:id/chat`、`POST /api/sessions/:id/chat/action`、`GET /api/sessions/:id/export`。
+
+SSE 事件：
+
+```
+event: progress
+data: {"stage":"started","message":"正在分析你的回复并生成诊断…","elapsedMs":0}
+
+event: progress
+data: {"stage":"heartbeat","elapsedMs":5000}
+
+event: result
+data: {"ok":true,...}
+```
+
+- `progress`：阶段提示或心跳。`stage` 为 `started`、`heartbeat` 或具体阶段（`evidence`、`diagnosis`、`answer`、`hint`、`revision`、`transfer`、`summary`、`agent` 等），`message` 可直接展示，`elapsedMs` 为已用时间。
+- `result`：成功结果，`data` 与对应接口原 JSON 响应一致；`GET /export` 流式响应为 `{ "ok":true, "contentType":"…", "contentDisposition":"…", "content":"文件正文" }`。
+- `error`：失败，`data` 为原错误信封并附带 `status`（原 HTTP 状态码）。SSE 已开始后 HTTP 状态码固定为 200，客户端按 `event: error` 处理。
+
+示例：`curl -N -H 'Accept: text/event-stream' -H 'Content-Type: application/json' -X POST "$BASE/api/sessions/<ID>/chat" -d '{"message":"…"}'`。接口只保留对话式学习流程：旧版 `POST /api/sessions`、`/api/demo-cases`、`/api/metrics/compute`、`/hints`、`/revisions`、`/ask`、`/transfer/*` 与大部分 `/agent/*` 已移除；保留 `GET /api/sessions/:id/agent/runs` 用于回放决策运行。
 
 ## 1. 元信息
 
@@ -41,9 +66,9 @@
 ## 2. 演示模式
 
 ### POST /api/demo/materials
-请求体可为空或 `{}`。使用服务端内置演示 PDF（随 `go:embed` 打包的课程实验报告样例）与预解析 Markdown 创建一份可直接确认的演示材料，不经过 MinerU。
+请求体可为空或 `{}`。使用服务端内置演示 PDF（随 `go:embed` 打包的课程实验报告样例）与预解析 Markdown 创建演示材料，不经过 MinerU。接口立即返回 `status = "parsing"` 的材料，后台异步抽取证据卡；前端轮询 `GET /api/materials/:id` 直到 `parsed`（支持 SSE，见上文）。
 
-返回：`{ ok: true, material: Material }`，其中 `material.isDemo = true`、`material.status = "parsed"`、`parseSource = "builtin-demo"`。
+返回：`{ ok: true, material: Material }`，其中 `material.isDemo = true`、`material.status = "parsing"`；完成后 `parseSource = "builtin-demo"`。
 
 ### GET /api/demo/report.pdf
 返回 `Content-Type: application/pdf` 的演示 PDF 原文，`Content-Disposition: inline; filename="demo-report.pdf"`，用于页面内「查看内置 PDF」。
@@ -51,9 +76,9 @@
 ## 3. 材料上传与解析
 
 ### POST /api/materials
-`multipart/form-data`：`file`（必填），`title`（可选）。支持 Markdown、LaTeX（`.tex` 服务端转 Markdown）、TXT、PY、IPYNB、DOCX 本地解析；PDF、图片、Word 通过外部 MinerU 服务解析（未配置或失败时返回解析失败原因）。上传前请自行去除姓名、学号等个人信息。
+`multipart/form-data`：`file`（必填），`title`（可选）。支持 Markdown、LaTeX（`.tex` 服务端转 Markdown）、TXT、PY、IPYNB、DOCX 本地解析；PDF、图片、Word 通过外部 MinerU 服务解析（未配置或失败时返回解析失败原因）。本地文本类文件的证据卡抽取与 PDF 的 MinerU 解析都在后台异步执行，接口立即返回 `status = "parsing"`，前端轮询 `GET /api/materials/:id` 直到 `parsed` 或 `failed`。上传前请自行去除姓名、学号等个人信息。
 
-返回：`{ ok: true, material: Material }`。
+返回：`{ ok: true, material: Material }`（支持 SSE，见上文）。
 
 ### GET /api/materials/:id
 返回：`{ ok: true, material: Material }`。前端在上传页轮询该接口直到 `status` 变为 `parsed` 或 `failed`。
@@ -130,7 +155,7 @@
 返回该会话最近的智能体运行记录：`{ ok: true, runs: AgentRun[] }`，`limit` 上限 100。每条 `AgentRun` 包含 `kind`（`decision|capability`）、`traceId`、`engine`、`engineLabel`、`decidedBy`、`action`、`actionLabel`、`durationMs`、`promptTokens`、`completionTokens`、`totalTokens`、`fallbacks`、`fallbackReason`、`toolCalls`、`decision`、`actionExecuted`、`actionNote`、`promptId`、`promptVersion`。查询某会话时返回决策运行与该会话内的模型能力运行（材料上传阶段的证据抽取以材料 ID 记录）。教师视图的 `agentQuality` 与记录行的 `lastRun` 来自同一份记录。
 
 ### GET /api/sessions/:id/export?format=md|txt&download=1
-导出当前学习摘要；`format` 默认 `md`，`download=1` 时带附件下载头。
+导出当前学习摘要；`format` 默认 `md`，`download=1` 时带附件下载头。前端通过 SSE 等待摘要生成后再用 Blob 触发下载；不带 `Accept: text/event-stream` 时仍直接返回文件正文。
 
 **ChatMessage**：`{ id, createdAt, role: "user|assistant", kind: "text|diagnosis|hint|revision|transfer_question|transfer_result|summary", content, payload? }`。诊断、提示、修正、迁移与摘要的结构化结果放在 `payload` 中，同时也会汇总在 `session` 对应字段里。
 

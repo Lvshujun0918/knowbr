@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, ApiError, exportUrl } from '../api/client'
+import { api, ApiError, downloadSummary } from '../api/client'
 import { errorMessage } from '../lib/utils'
 import { renderReportInline, renderReportText } from '../lib/report'
 import type {
@@ -29,6 +29,8 @@ const loading = ref(true)
 const loadError = ref('')
 const actionError = ref('')
 const sending = ref(false)
+const progressText = ref('')
+const exporting = ref<'' | 'md' | 'txt'>('')
 const input = ref('')
 const composerMode = ref<'ask' | 'revision'>('ask')
 const transferAnswers = reactive<Record<number, string>>({})
@@ -109,17 +111,22 @@ async function send(): Promise<void> {
   if (text === '' || sending.value) return
   actionError.value = ''
   sending.value = true
+  progressText.value = ''
+  const onProgress = (p: { message?: string }): void => {
+    if (p.message) progressText.value = p.message
+  }
   try {
     const res =
       composerMode.value === 'revision' && hasExplanation.value
-        ? await api.postChatAction(props.id, 'revision', { content: text })
-        : await api.postChat(props.id, text)
+        ? await api.postChatAction(props.id, 'revision', { content: text }, onProgress)
+        : await api.postChat(props.id, text, onProgress)
     applyResponse(res)
     input.value = ''
   } catch (err) {
     actionError.value = err instanceof ApiError ? err.message : errorMessage(err)
   } finally {
     sending.value = false
+    progressText.value = ''
   }
 }
 
@@ -130,13 +137,38 @@ async function runAction(
   if (sending.value) return
   actionError.value = ''
   sending.value = true
+  progressText.value = ''
   try {
-    const res = await api.postChatAction(props.id, action, payload)
+    const res = await api.postChatAction(props.id, action, payload, (progress) => {
+      if (progress.message) progressText.value = progress.message
+    })
     applyResponse(res)
   } catch (err) {
     actionError.value = err instanceof ApiError ? err.message : errorMessage(err)
   } finally {
     sending.value = false
+    progressText.value = ''
+  }
+}
+
+async function downloadExport(format: 'md' | 'txt'): Promise<void> {
+  if (!session.value || exporting.value !== '') return
+  actionError.value = ''
+  exporting.value = format
+  try {
+    await downloadSummary(
+      session.value.id,
+      format,
+      session.value.experiment.experimentTitle || '学习反馈',
+      (progress) => {
+        if (progress.message) progressText.value = progress.message
+      },
+    )
+  } catch (err) {
+    actionError.value = err instanceof ApiError ? err.message : errorMessage(err)
+  } finally {
+    exporting.value = ''
+    progressText.value = ''
   }
 }
 
@@ -384,8 +416,30 @@ watch(
                   <li v-for="(s, i) in asSummary(msg).summary?.studentNextSteps ?? []" :key="i" v-html="inline(s)"></li>
                 </ul>
                 <div class="summary-actions">
-                  <UButton :href="exportUrl(session.id, 'md')" download color="neutral" variant="outline" size="sm" icon="i-lucide-download">导出 Markdown</UButton>
-                  <UButton :href="exportUrl(session.id, 'txt')" download color="neutral" variant="ghost" size="sm" icon="i-lucide-download">导出 TXT</UButton>
+                  <UButton
+                    type="button"
+                    :loading="exporting === 'md'"
+                    :disabled="exporting !== ''"
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                    icon="i-lucide-download"
+                    @click="downloadExport('md')"
+                  >
+                    导出 Markdown
+                  </UButton>
+                  <UButton
+                    type="button"
+                    :loading="exporting === 'txt'"
+                    :disabled="exporting !== ''"
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    icon="i-lucide-download"
+                    @click="downloadExport('txt')"
+                  >
+                    导出 TXT
+                  </UButton>
                 </div>
               </article>
             </template>
@@ -479,7 +533,7 @@ watch(
             @keydown="onComposerKeydown"
           />
           <div class="composer-foot">
-            <span class="composer-hint">Ctrl / ⌘ + Enter 发送</span>
+            <span class="composer-hint">{{ sending && progressText ? progressText : 'Ctrl / ⌘ + Enter 发送' }}</span>
             <UButton type="button" color="primary" icon="i-lucide-send" :disabled="sending || input.trim() === ''" :loading="sending" @click="send">
               {{ sending ? '处理中…' : composerMode === 'revision' && hasExplanation ? '提交修正解释' : '发送' }}
             </UButton>

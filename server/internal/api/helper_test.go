@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -55,6 +56,33 @@ func do(t *testing.T, h http.Handler, method, path string, payload any) (*httpte
 		}
 	}
 	return rec, out
+}
+
+// waitMaterialReady 轮询材料直到异步解析完成（parsed/failed），返回材料接口的最新响应体。
+func waitMaterialReady(t *testing.T, h http.Handler, body map[string]any) map[string]any {
+	t.Helper()
+	status, _ := dig(body, "material", "status").(string)
+	if status != "parsing" {
+		return body
+	}
+	id, _ := dig(body, "material", "id").(string)
+	if id == "" {
+		t.Fatalf("解析中的材料缺少 id：%v", body)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		rec, got := do(t, h, http.MethodGet, "/api/materials/"+id, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("轮询材料状态失败：%d %s", rec.Code, rec.Body.String())
+		}
+		status, _ = dig(got, "material", "status").(string)
+		if status != "parsing" {
+			return got
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("等待材料异步解析超时：%s（status=%s）", id, status)
+	return body
 }
 
 // dig 按路径读取响应字段，缺失时返回 nil。

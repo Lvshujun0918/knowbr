@@ -129,6 +129,7 @@ func (s *Server) PostChat(c *gin.Context) {
 		return
 	}
 	ctx := s.withCapabilityObserver(c.Request.Context(), sess.ID)
+	services.ReportProgress(ctx, "chat", "正在整理你的回复与学习诊断…")
 	mat, ev := s.sessionMaterialContext(sess)
 
 	if strings.TrimSpace(sess.StudentInitialExplanation) == "" {
@@ -185,6 +186,23 @@ func (s *Server) PostChat(c *gin.Context) {
 		return
 	}
 	s.respondChat(c, sess, agentInfo)
+}
+
+func actionProgressMessage(action string) string {
+	switch action {
+	case "hint":
+		return "正在生成下一级提示…"
+	case "revision":
+		return "正在分析你的修正解释…"
+	case "transfer":
+		return "正在准备迁移测试题…"
+	case "transfer_answer":
+		return "正在评分你的迁移题答案…"
+	case "complete":
+		return "正在生成学习反馈摘要…"
+	default:
+		return "正在处理对话动作…"
+	}
 }
 
 func (s *Server) appendAskTurn(sess *models.Session, question, answer string) {
@@ -252,6 +270,7 @@ func (s *Server) recomputeDiagnosis(ctx context.Context, sess *models.Session, m
 	}
 	diag := services.Diagnose(input)
 	if s.llm.Available() {
+		services.ReportProgress(ctx, "diagnosis", "正在核对你的解释与报告证据…")
 		llmCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		enhanced, err := services.AnalyzeDiagnosisWithLLM(llmCtx, s.llm, diag, input)
 		cancel()
@@ -287,6 +306,7 @@ func (s *Server) answerChatQuestion(ctx context.Context, sess *models.Session, q
 	if !s.llm.Available() {
 		return ruleAnswerQuestion(report, ev, question), nil
 	}
+	services.ReportProgress(ctx, "answer", "正在根据报告内容组织回答…")
 	askCtx, cancel := context.WithTimeout(ctx, chatAnswerTimeout)
 	defer cancel()
 	return s.llm.AnswerQuestion(askCtx, services.AskRequest{
@@ -351,6 +371,7 @@ func (s *Server) PostChatAction(c *gin.Context) {
 		fail(c, 400, "BAD_JSON", "请求格式不正确。", err.Error())
 		return
 	}
+	services.ReportProgress(c.Request.Context(), "action", actionProgressMessage(body.Action))
 	switch body.Action {
 	case "hint":
 		s.chatActionHint(c, sess)
@@ -421,6 +442,7 @@ func (s *Server) chatActionRevision(c *gin.Context, sess *models.Session, conten
 	ctx := s.withCapabilityObserver(c.Request.Context(), sess.ID)
 	res := services.AnalyzeRevision(req)
 	if s.llm.Available() {
+		services.ReportProgress(ctx, "revision", "正在分析修正解释是否有所推进…")
 		llmCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		llmRes, err := services.AnalyzeRevisionWithLLM(llmCtx, s.llm, req, res)
 		cancel()
@@ -522,6 +544,7 @@ func (s *Server) generateOrLoadTransfer(ctx context.Context, sess *models.Sessio
 	var state services.TransferState
 	generated := false
 	if s.llm.Available() {
+		services.ReportProgress(ctx, "transfer", "正在生成迁移测试题…")
 		llmState, err := services.GenerateTransferWithLLM(ctx, s.llm, genInput)
 		if err != nil {
 			log.Printf("大模型生成迁移题失败，沿用规则题库：%v", err)
@@ -563,6 +586,7 @@ func (s *Server) chatActionTransferAnswer(c *gin.Context, sess *models.Session, 
 	var scored services.TransferState
 	ok = false
 	if s.llm.Available() {
+		services.ReportProgress(ctx, "transfer", "正在按评分维度核对迁移答案…")
 		llmScored, err := services.ScoreTransferStateWithLLM(ctx, s.llm, current, answer)
 		if err != nil {
 			log.Printf("大模型迁移题评分失败，沿用规则评分：%v", err)

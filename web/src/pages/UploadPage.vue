@@ -15,10 +15,14 @@ const selectedFile = ref<File | null>(null)
 const fileInputKey = ref(0)
 const material = ref<Material | null>(null)
 const busy = ref(false)
+const actionProgress = ref('')
 const actionError = ref('')
 const confirming = ref(false)
 const demoLoading = ref(false)
+const demoProgress = ref('')
 const dragActive = ref(false)
+
+const LOCAL_PARSE_EXTS = new Set(['md', 'markdown', 'txt', 'tex', 'py', 'ipynb', 'docx', 'json', 'csv', 'log', 'html', 'htm'])
 
 const parseElapsedMs = ref(0)
 const tipIndex = ref(0)
@@ -42,17 +46,19 @@ const evidence = computed(() => material.value?.evidence ?? null)
 
 const elapsedSeconds = computed(() => parseElapsedMs.value / 1000)
 const elapsedLabel = computed(() => `${elapsedSeconds.value.toFixed(1)} 秒`)
-const parseHint = computed(() =>
-  elapsedSeconds.value >= 30
+const isLocalParse = computed(() => LOCAL_PARSE_EXTS.has(fileExt(material.value?.sourceName || material.value?.fileType || '')))
+const parseHint = computed(() => {
+  if (isLocalParse.value) return '本地解析完成后会继续抽取证据卡，通常几秒内完成。'
+  return elapsedSeconds.value >= 30
     ? '页数较多或服务排队时会久一些，仍在解析中，请稍候…'
-    : '正在识别页面文字、表格与公式，通常需要 10–30 秒。',
-)
-const currentTip = computed(() => PARSE_TIPS[tipIndex.value % PARSE_TIPS.length] ?? PARSE_TIPS[0])
-const parseHeadline = computed(() => {
-  const ext = fileExt(material.value?.fileType || material.value?.sourceName || '')
-  if (['pdf', 'png', 'jpg', 'jpeg', 'webp', 'doc', 'docx'].includes(ext)) return 'MinerU 正在识别版面与公式'
-  return '正在整理报告内容'
+    : '正在识别页面文字、表格与公式，通常需要 10–30 秒。'
 })
+const currentTip = computed(() => PARSE_TIPS[tipIndex.value % PARSE_TIPS.length] ?? PARSE_TIPS[0])
+const parseHeadline = computed(() => (isLocalParse.value ? '正在整理报告内容与证据卡' : 'MinerU 正在识别版面与公式'))
+const parsingPillLabel = computed(() => (isLocalParse.value ? '本地解析中' : 'MinerU 解析中'))
+const parseStepTitle = computed(() => (isLocalParse.value ? '本地解析报告正文' : 'MinerU 解析版面与文字'))
+const parseStepDesc = computed(() => (isLocalParse.value ? '正在提取文本、表格与公式并整理结构' : '正在识别页面、表格、公式与插图'))
+const demoLoadingDesc = computed(() => demoProgress.value || `正在读取《${demoLabel.value}》演示报告与证据卡。`)
 
 const selectedFileKind = computed(() => describeFile(selectedFile.value?.name ?? '', selectedFile.value?.type ?? ''))
 const materialKind = computed(() => describeFile(material.value?.sourceName ?? '', material.value?.fileType ?? ''))
@@ -119,6 +125,7 @@ function formatBytes(bytes: number): string {
 }
 
 function parseSourceLabel(source: string): string {
+  if (source.startsWith('local-')) return '本地解析'
   const map: Record<string, string> = {
     mineru: 'MinerU 云端解析',
     local: '本地解析',
@@ -166,9 +173,13 @@ async function refreshMaterial(id: string): Promise<void> {
     const res = await api.getMaterial(id)
     if (!material.value || material.value.id !== id) return
     material.value = res.material
-    if (res.material.status !== 'parsing') stopPolling()
+    if (res.material.status !== 'parsing') {
+      stopPolling()
+      demoLoading.value = false
+    }
   } catch (err) {
     stopPolling()
+    demoLoading.value = false
     actionError.value = errorMessage(err)
   }
 }
@@ -198,6 +209,7 @@ function onDrop(e: DragEvent): void {
 
 async function uploadFile(): Promise<void> {
   actionError.value = ''
+  actionProgress.value = ''
   if (!selectedFile.value) {
     actionError.value = '请先选择一个报告文件。'
     return
@@ -206,13 +218,16 @@ async function uploadFile(): Promise<void> {
   material.value = null
   stopPolling()
   try {
-    const res = await api.createMaterialFile(selectedFile.value)
+    const res = await api.createMaterialFile(selectedFile.value, '', (progress) => {
+      if (progress.message) actionProgress.value = progress.message
+    })
     material.value = res.material
     if (res.material.status === 'parsing') startPolling(res.material.id)
   } catch (err) {
     actionError.value = err instanceof ApiError ? err.message : errorMessage(err)
   } finally {
     busy.value = false
+    actionProgress.value = ''
   }
 }
 
@@ -234,6 +249,7 @@ function resetMaterial(): void {
   stopPolling()
   material.value = null
   actionError.value = ''
+  demoProgress.value = ''
   selectedFile.value = null
   dragActive.value = false
   fileInputKey.value += 1
@@ -247,14 +263,24 @@ async function loadDemoMaterial(): Promise<void> {
   resetMaterial()
   demoLoading.value = true
   try {
-    const res = await api.createDemoMaterial(demo)
-    if (demo === selectedDemo.value && route.query.demo) material.value = res.material
+    const res = await api.createDemoMaterial(demo, (progress) => {
+      if (demo === selectedDemo.value && progress.message) demoProgress.value = progress.message
+    })
+    if (demo !== selectedDemo.value || !route.query.demo) return
+    material.value = res.material
+    if (res.material.status === 'parsing') {
+      demoProgress.value = '正在抽取证据卡…'
+      startPolling(res.material.id)
+    } else {
+      demoLoading.value = false
+    }
   } catch (err) {
     if (demo === selectedDemo.value && route.query.demo) {
       actionError.value = err instanceof ApiError ? err.message : errorMessage(err)
+      demoLoading.value = false
     }
   } finally {
-    if (demo === selectedDemo.value) demoLoading.value = false
+    if (demo === selectedDemo.value && material.value?.status !== 'parsing') demoLoading.value = false
   }
 }
 
@@ -321,7 +347,7 @@ onBeforeUnmount(stopPolling)
       </div>
       <div>
         <h2 class="card__title">正在载入内置演示报告…</h2>
-        <p class="card__desc">正在读取《{{ demoLabel }}》演示报告与证据卡。</p>
+        <p class="card__desc">{{ demoLoadingDesc }}</p>
       </div>
     </section>
 
@@ -407,7 +433,7 @@ onBeforeUnmount(stopPolling)
               {{ busy ? '正在上传…' : '上传并解析' }}
             </UButton>
             <p class="upload-deck__hint">
-              解析不了 PDF / 图片时，可以改用 Markdown、TXT 或 DOCX 文本类文件。
+              {{ busy && actionProgress ? actionProgress : '解析不了 PDF / 图片时，可以改用 Markdown、TXT 或 DOCX 文本类文件。' }}
             </p>
           </div>
         </section>
@@ -500,7 +526,7 @@ onBeforeUnmount(stopPolling)
           </div>
           <span class="parsing-pill">
             <span class="parsing-pill__dot" aria-hidden="true"></span>
-            MinerU 解析中
+            {{ parsingPillLabel }}
           </span>
         </header>
 
@@ -559,8 +585,8 @@ onBeforeUnmount(stopPolling)
               <li class="parse-step is-active">
                 <span class="parse-step__marker" aria-hidden="true"><span class="parse-step__pulse"></span></span>
                 <div class="parse-step__body">
-                  <strong>MinerU 解析版面与文字</strong>
-                  <span>正在识别页面、表格、公式与插图</span>
+                  <strong>{{ parseStepTitle }}</strong>
+                  <span>{{ parseStepDesc }}</span>
                 </div>
                 <span class="parse-step__aside parse-step__timer">{{ elapsedLabel }}</span>
               </li>

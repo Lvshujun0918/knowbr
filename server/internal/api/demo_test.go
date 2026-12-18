@@ -19,8 +19,12 @@ func TestBuiltinDemoMaterialAndPDF(t *testing.T) {
 	if isDemo, _ := dig(body, "material", "isDemo").(bool); !isDemo {
 		t.Error("演示材料应标记 isDemo=true")
 	}
+	if status := digStr(t, body, "material", "status"); status != "parsing" {
+		t.Errorf("演示材料应先返回 parsing 并后台抽取证据卡，实际 %s", status)
+	}
+	body = waitMaterialReady(t, h, body)
 	if status := digStr(t, body, "material", "status"); status != "parsed" {
-		t.Errorf("演示材料应直接可 parsed，实际 %s", status)
+		t.Errorf("演示材料后台解析后应为 parsed，实际 %s", status)
 	}
 	title := digStr(t, body, "material", "title")
 	if !strings.Contains(title, "循环神经网络") {

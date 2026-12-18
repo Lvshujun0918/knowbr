@@ -1,0 +1,77 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api, ApiError } from './client'
+
+function sseResponse(blocks: string[], chunkSize = 7): Response {
+  const encoder = new TextEncoder()
+  const raw = encoder.encode(blocks.join(''))
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let i = 0; i < raw.length; i += chunkSize) {
+        controller.enqueue(raw.slice(i, i + chunkSize))
+      }
+      controller.close()
+    },
+  })
+  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } })
+}
+
+describe('requestStream SSE 解析', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('跨分块解析 progress 与 result 事件', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      sseResponse([
+        'event: progress\ndata: {"stage":"started","message":"开始处理…","elapsedMs":0}\n\n',
+        'event: progress\ndata: {"stage":"heartbeat","elapsedMs":5000}\n\n',
+        'event: result\ndata: {"ok":true,"messages":[],"session":{"id":"s1"}}\n\n',
+      ]),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const progress: Array<{ message?: string; stage?: string }> = []
+    const res = await api.postChat('s1', '你好', (p) => progress.push(p))
+    expect(res.session.id).toBe('s1')
+    expect(progress[0]?.message).toBe('开始处理…')
+    expect(progress[1]?.stage).toBe('heartbeat')
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit
+    expect((init.headers as Headers).get('Accept')).toBe('text/event-stream')
+  })
+
+  it('error 事件转换为 ApiError 并保留原状态码', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        sseResponse([
+          'event: progress\ndata: {"stage":"started","message":"处理中…"}\n\n',
+          'event: error\ndata: {"ok":false,"status":400,"error":{"code":"BAD_JSON","message":"消息格式不正确"}}\n\n',
+        ]),
+      ),
+    )
+    await expect(api.postChat('s1', '你好')).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'BAD_JSON',
+      message: '消息格式不正确',
+      status: 400,
+    })
+  })
+
+  it('服务端未返回 SSE 时回退 JSON', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ ok: true, messages: [], session: { id: 'json-id' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    const res = await api.postChat('s1', '你好')
+    expect(res.session.id).toBe('json-id')
+  })
+
+  it('流提前结束抛出 BAD_RESPONSE', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse(['event: progress\ndata: {"stage":"started"}\n\n'])))
+    await expect(api.postChat('s1', '你好')).rejects.toBeInstanceOf(ApiError)
+  })
+})

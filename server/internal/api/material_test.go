@@ -74,6 +74,11 @@ func uploadFileBytes(t *testing.T, h http.Handler, filename string, content []by
 			t.Fatalf("响应不是 JSON：%s", rec.Body.String())
 		}
 	}
+	// 本地文本类材料现在异步抽取证据卡；测试里等它完成后再断言，PDF 仍由调用方自行轮询。
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".md", ".markdown", ".txt", ".py", ".json", ".csv", ".tex", ".log", ".html", ".htm", ".ipynb", ".docx":
+		body = waitMaterialReady(t, h, body)
+	}
 	return rec, body
 }
 

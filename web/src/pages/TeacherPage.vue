@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { api, exportUrl } from '../api/client'
+import { api, downloadSummary } from '../api/client'
 import type {
   AgentQuality,
   CommonIssue,
@@ -28,6 +28,8 @@ const loading = ref(true)
 const refreshing = ref(false)
 const loadError = ref('')
 const copiedId = ref('')
+const exportingId = ref('')
+const exportError = ref('')
 const lastLoadedAt = ref<Date | null>(null)
 
 /** 每条记录正在编辑的复核草稿，按记录 ID 存放。 */
@@ -280,6 +282,19 @@ async function refresh(): Promise<void> {
     await load(true)
   } finally {
     refreshing.value = false
+  }
+}
+
+async function downloadRecordSummary(item: TeacherRecord): Promise<void> {
+  if (exportingId.value !== '') return
+  exportError.value = ''
+  exportingId.value = item.record.id
+  try {
+    await downloadSummary(item.record.id, 'md', item.record.title || '学习反馈')
+  } catch (err) {
+    exportError.value = errorMessage(err)
+  } finally {
+    exportingId.value = ''
   }
 }
 
@@ -1140,18 +1155,21 @@ onMounted(() => {
               </UButton>
               <UButton
                 v-if="selectedRecord.summary"
-                :href="exportUrl(selectedRecord.record.id, 'md')"
-                download
+                type="button"
+                :loading="exportingId === selectedRecord.record.id"
+                :disabled="exportingId !== ''"
                 color="neutral"
                 variant="outline"
                 size="sm"
                 icon="i-lucide-download"
+                @click="downloadRecordSummary(selectedRecord)"
               >
                 导出 Markdown
               </UButton>
               <UButton :to="`/chat/${selectedRecord.record.id}`" color="neutral" variant="ghost" size="sm" icon="i-lucide-eye">
                 打开完整对话
               </UButton>
+              <span v-if="exportError" class="form-error" role="alert">{{ exportError }}</span>
             </footer>
           </article>
         </div>

@@ -117,6 +117,7 @@ func (s *Server) buildAndStoreSummary(ctx context.Context, sess *models.Session)
 		IsDemo:     sess.IsDemo,
 	})
 	if s.llm.Available() && sess.LLMUsed {
+		services.ReportProgress(ctx, "summary", "正在生成学习反馈摘要…")
 		if text, err := s.llm.EnhanceSummary(ctx, summary, sess.ID); err == nil {
 			summary.TeacherSummary = text
 		}
