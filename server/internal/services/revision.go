@@ -18,6 +18,8 @@ type RevisionRequest struct {
 	Metrics            *MatrixMetrics
 	State              models.HintState
 	TaskType           string
+	// Evidence 是当前材料的证据卡，供模型核对报告证据与原文锚点。
+	Evidence *EvidenceCard
 }
 
 // RevisionResult 是修正解释的分析结果。
@@ -466,6 +468,7 @@ func AnalyzeRevision(req RevisionRequest) RevisionResult {
 		Points:            points,
 		AddressedKeywords: added,
 		MissingKeywords:   stillMissing,
+		Source:            "rule",
 	}
 	return RevisionResult{Revision: revision, State: state, Improved: progress == "improved"}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"knowbr/server/internal/content"
@@ -32,6 +33,8 @@ type HintRequest struct {
 	LatestAnswer       string
 	LatestClaims       []Claim
 	LogTail            string
+	// Evidence 是当前报告的证据卡，供模型基于原文锚点生成提示。
+	Evidence *EvidenceCard
 }
 
 // BuildHint 生成指定等级的提示，并推进提示状态。
@@ -374,8 +377,140 @@ func buildHintFacts(req HintRequest, base models.Hint) string {
 		}
 		fmt.Fprintf(&facts, "已经给过的提示：%s\n", strings.Join(levels, "、"))
 	}
+	if req.Evidence != nil {
+		fmt.Fprintf(&facts, "报告证据卡：\n%s\n", truncate(EvidenceCardPromptText(*req.Evidence), 1400))
+	}
 	fmt.Fprintf(&facts, "规则模板当前文本（内容底稿，不要新增结论）：\n%s\n", base.Content)
 	return facts.String()
+}
+
+// ---- LLM 主导的提示生成 ----
+
+type hintGenerateOut struct {
+	TargetClaimID   string `json:"targetClaimId"`
+	TargetKnowledge string `json:"targetKnowledge"`
+	Content         string `json:"content"`
+	Why             string `json:"why"`
+}
+
+var hintGenerateCapability = CapabilitySpec[hintCapIn, hintGenerateOut]{
+	Name: "hint.generate", PromptID: PromptHintGenerate, PromptVersion: PromptVersionV1, Timeout: 25 * time.Second,
+	BuildVars: func(in hintCapIn) map[string]any {
+		return map[string]any{
+			"Facts":           buildHintFacts(in.Req, in.Base),
+			"EvidenceCard":    hintEvidenceFacts(in.Req),
+			"Claims":          hintClaimsFacts(in.Req),
+			"Level":           in.Req.Level,
+			"MaxRunes":        hintLLMMaxRunes,
+			"RequireQuestion": in.Req.Level == 1 && in.Base.Socratic,
+			"TaskType":        content.TaskTypeLabel(hintTaskType(in.Req)),
+		}
+	},
+	Parse: func(raw string) (hintGenerateOut, error) {
+		var out hintGenerateOut
+		if err := unmarshalJSONBlock(raw, &out); err != nil {
+			return hintGenerateOut{}, fmt.Errorf("提示生成结果不是有效 JSON：%w", err)
+		}
+		return out, nil
+	},
+	Validate: func(in hintCapIn, out hintGenerateOut) error {
+		out.Content = strings.TrimSpace(out.Content)
+		if out.Content == "" {
+			return errors.New("模型没有给出提示正文")
+		}
+		if utf8.RuneCountInString(out.Content) > hintLLMMaxRunes {
+			return fmt.Errorf("提示过长（%d 字），保持简短才像提示", utf8.RuneCountInString(out.Content))
+		}
+		taskType := hintTaskType(in.Req)
+		for _, bad := range content.ForbiddenConcepts(taskType) {
+			if strings.Contains(out.Content, bad) {
+				return fmt.Errorf("提示越界到其它任务概念「%s」", bad)
+			}
+		}
+		if bad, _ := ungroundedNumber(out.Content, hintAllowedNumbers(in.Req)); bad != "" {
+			return fmt.Errorf("提示引入了未提供的数值「%s」", bad)
+		}
+		if in.Req.Level == 1 && in.Base.Socratic && !strings.ContainsAny(out.Content, "？?") {
+			return errors.New("一级提示应以问句收尾，只给观察方向")
+		}
+		if len([]rune(strings.TrimSpace(out.TargetKnowledge))) > 60 {
+			return errors.New("目标知识点过长")
+		}
+		return nil
+	},
+}
+
+func hintTaskType(req HintRequest) string {
+	if req.TaskType != "" {
+		return req.TaskType
+	}
+	return req.Diagnosis.TaskType
+}
+
+func hintEvidenceFacts(req HintRequest) string {
+	if req.Evidence == nil {
+		return "（本次材料未提供报告证据卡）"
+	}
+	return truncate(EvidenceCardPromptText(*req.Evidence), 1800)
+}
+
+func hintClaimsFacts(req HintRequest) string {
+	claims := req.LatestClaims
+	if len(claims) == 0 {
+		claims = req.Diagnosis.Claims
+	}
+	if len(claims) == 0 {
+		return "（暂无逐条主张）"
+	}
+	var b strings.Builder
+	for i, c := range claims {
+		if i >= 8 {
+			break
+		}
+		status := c.StatusLabel
+		if status == "" {
+			status = ClaimStatusLabel(c.Status)
+		}
+		fmt.Fprintf(&b, "- id=%s｜知识点=%s｜状态=%s｜原话=%s｜追问=%s\n",
+			c.ID, c.KnowledgePoint, status, truncate(c.Quote, 120), truncate(c.NextQuestion, 120))
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// GenerateHintWithLLM 让大模型在三级提示策略约束下，自主选择本轮目标主张与知识点并生成提示。
+// 等级、禁止越界概念、数字有据与一级问句要求仍由程序校验；失败时调用方沿用规则模板。
+func GenerateHintWithLLM(ctx context.Context, c *LLMClient, req HintRequest, base models.Hint) (models.Hint, error) {
+	if c == nil || !c.Available() {
+		return base, errors.New("未配置大模型 API Key")
+	}
+	out, err := ExecuteCapability(ctx, c, hintGenerateCapability, hintCapIn{Req: req, Base: base})
+	if err != nil {
+		return base, err
+	}
+	result := base
+	result.Content = strings.TrimSpace(out.Content)
+	if why := strings.TrimSpace(out.Why); why != "" {
+		result.Why = truncate(why, 180)
+	}
+	if target := strings.TrimSpace(out.TargetKnowledge); target != "" {
+		result.TargetKnowledge = truncate(target, 60)
+	}
+	if id := strings.TrimSpace(out.TargetClaimID); id != "" && hintClaimExists(req, id) {
+		result.AddressesClaim = id
+	}
+	result.Source = HintSourceLLM
+	return result, nil
+}
+
+func hintClaimExists(req HintRequest, id string) bool {
+	for _, list := range [][]Claim{req.LatestClaims, req.Diagnosis.Claims} {
+		for _, c := range list {
+			if c.ID == id {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // EnhanceHint 用大模型重写提示正文，事实、等级与针对的知识点仍由规则引擎确定。
@@ -398,6 +533,23 @@ func (c *LLMClient) EnhanceHint(ctx context.Context, req HintRequest, base model
 func hintAllowedNumbers(req HintRequest) map[string]bool {
 	in := DiagnoseInput{Explanation: req.LatestAnswer}
 	allowed := allowedNumbers(req.Diagnosis, in)
+	if req.Evidence != nil {
+		for _, text := range append([]string{req.Evidence.Goal, req.Evidence.CoreClaim, req.Evidence.Method, req.Evidence.Data}, req.Evidence.NumericFacts...) {
+			for _, m := range numberPatternLLM.FindAllString(text, -1) {
+				allowed[m] = true
+			}
+		}
+		for _, kr := range req.Evidence.KeyResults {
+			for _, m := range numberPatternLLM.FindAllString(kr.Label+" "+kr.Value+" "+kr.Quote, -1) {
+				allowed[m] = true
+			}
+		}
+		for _, cl := range req.Evidence.Claims {
+			for _, m := range numberPatternLLM.FindAllString(cl.Text+" "+cl.Quote, -1) {
+				allowed[m] = true
+			}
+		}
+	}
 	if req.Metrics != nil {
 		add := func(v float64) {
 			for _, f := range []string{"%g", "%.0f", "%.1f", "%.2f", "%.3f"} {

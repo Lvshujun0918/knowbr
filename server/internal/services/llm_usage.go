@@ -73,3 +73,57 @@ func UsageCollectorFromContext(ctx context.Context) *UsageCollector {
 	c, _ := ctx.Value(usageCollectorKey{}).(*UsageCollector)
 	return c
 }
+
+// CapabilityEvent 是一次模型能力调用的观测事件：成功、失败与校验不通过都会发出，
+// 供接口层把证据抽取、提示生成、修正分析、迁移出题/评分等记录到运行质量统计。
+type CapabilityEvent struct {
+	Capability    string
+	PromptID      string
+	PromptVersion string
+	SessionID     string
+	Model         string
+	DurationMs    int64
+	Usage         TokenUsage
+	Error         string
+}
+
+type capabilityObserverKey struct{}
+
+// WithCapabilityObserver 把一个观测回调放入 context；回调会在能力成功或失败时被调用。
+func WithCapabilityObserver(ctx context.Context, observer func(CapabilityEvent)) context.Context {
+	if observer == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, capabilityObserverKey{}, observer)
+}
+
+// CapabilityObserverFromContext 取出当前 context 中的能力观测回调。
+func CapabilityObserverFromContext(ctx context.Context) func(CapabilityEvent) {
+	if ctx == nil {
+		return nil
+	}
+	obs, _ := ctx.Value(capabilityObserverKey{}).(func(CapabilityEvent))
+	return obs
+}
+
+// notifyCapability 发出一次能力事件；没有观测回调时什么也不做。
+func notifyCapability(ctx context.Context, ev CapabilityEvent) {
+	if obs := CapabilityObserverFromContext(ctx); obs != nil {
+		obs(ev)
+	}
+}
+
+func usageDiff(after, before TokenUsage) TokenUsage {
+	return TokenUsage{
+		PromptTokens:     maxInt(after.PromptTokens-before.PromptTokens, 0),
+		CompletionTokens: maxInt(after.CompletionTokens-before.CompletionTokens, 0),
+		TotalTokens:      maxInt(after.TotalTokens-before.TotalTokens, 0),
+	}
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

@@ -194,6 +194,7 @@ func fillSlots0(list []string, params map[string]string) []string {
 const (
 	SourceRuleTemplate = "rule_template" // 规则模板按当前任务与学生薄弱点组合生成
 	SourceFixedBank    = "fixed_bank"    // 内置固定题库
+	SourceLLMGenerated = "llm_generated" // 大模型按任务与薄弱点动态生成
 )
 
 // ResolveTransferItem 按编号重建迁移题：优先固定题库，其次按生成规则重建。

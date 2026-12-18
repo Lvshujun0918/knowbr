@@ -21,6 +21,12 @@ const (
 	PromptHintEnhance        = "hint_enhance"
 	PromptDecisionSingleShot = "decision_single_shot"
 	PromptDecisionReAct      = "decision_react"
+	PromptEvidenceExtract    = "evidence_extract"
+	PromptDiagnosisAnalyze   = "diagnosis_analyze"
+	PromptHintGenerate       = "hint_generate"
+	PromptRevisionAssess     = "revision_assess"
+	PromptTransferGenerate   = "transfer_generate"
+	PromptTransferScore      = "transfer_score"
 	PromptVersionV1          = "v1"
 )
 
@@ -147,10 +153,36 @@ type CapabilitySpec[In any, Out any] struct {
 
 // ExecuteCapability 执行一次能力调用：检查可用性、渲染提示、记录用量元数据、调用模型并做解析与校验。
 // 失败由调用方决定回退到模板文本还是规则决策，能力层不伪造成功结果。
-func ExecuteCapability[In any, Out any](ctx context.Context, c *LLMClient, spec CapabilitySpec[In, Out], in In) (Out, error) {
-	var zero Out
+// 成功与失败都会发出 CapabilityEvent，供观测层统计真实模型参与度与回退。
+func ExecuteCapability[In any, Out any](ctx context.Context, c *LLMClient, spec CapabilitySpec[In, Out], in In) (out Out, err error) {
+	started := time.Now()
+	collector := UsageCollectorFromContext(ctx)
+	if collector == nil {
+		collector = NewUsageCollector()
+		ctx = WithUsageCollector(ctx, collector)
+	}
+	before := collector.Total()
+	sessionID := ""
+	if spec.SessionID != nil {
+		sessionID = spec.SessionID(in)
+	}
+	defer func() {
+		model := ""
+		if c != nil {
+			model = c.Model()
+		}
+		errText := ""
+		if err != nil {
+			errText = err.Error()
+		}
+		notifyCapability(ctx, CapabilityEvent{
+			Capability: spec.Name, PromptID: spec.PromptID, PromptVersion: spec.PromptVersion,
+			SessionID: sessionID, Model: model, DurationMs: time.Since(started).Milliseconds(),
+			Usage: usageDiff(collector.Total(), before), Error: errText,
+		})
+	}()
 	if c == nil || !c.Available() {
-		return zero, errors.New("未配置大模型 API Key")
+		return out, errors.New("未配置大模型 API Key")
 	}
 	if spec.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -163,23 +195,20 @@ func ExecuteCapability[In any, Out any](ctx context.Context, c *LLMClient, spec 
 	}
 	system, user, err := renderPrompt(spec.PromptID, spec.PromptVersion, vars)
 	if err != nil {
-		return zero, err
+		return out, err
 	}
 	ctx = withCallMeta(ctx, spec.Name, spec.PromptID, spec.PromptVersion)
-	sessionID := ""
-	if spec.SessionID != nil {
-		sessionID = spec.SessionID(in)
-	}
 	raw, err := c.Chat(ctx, system, user, sessionID)
 	if err != nil {
-		return zero, err
+		return out, err
 	}
-	out, err := spec.Parse(raw)
+	out, err = spec.Parse(raw)
 	if err != nil {
-		return zero, err
+		return out, err
 	}
 	if spec.Validate != nil {
 		if err := spec.Validate(in, out); err != nil {
+			var zero Out
 			return zero, err
 		}
 	}
@@ -194,6 +223,12 @@ func init() {
 		{Name: hintCapability.Name, PromptID: hintCapability.PromptID, PromptVersion: hintCapability.PromptVersion},
 		{Name: singleShotCapability.Name, PromptID: singleShotCapability.PromptID, PromptVersion: singleShotCapability.PromptVersion},
 		{Name: "agent.react", PromptID: PromptDecisionReAct, PromptVersion: PromptVersionV1},
+		{Name: evidenceExtractCapability.Name, PromptID: evidenceExtractCapability.PromptID, PromptVersion: evidenceExtractCapability.PromptVersion},
+		{Name: diagnosisAnalyzeCapability.Name, PromptID: diagnosisAnalyzeCapability.PromptID, PromptVersion: diagnosisAnalyzeCapability.PromptVersion},
+		{Name: hintGenerateCapability.Name, PromptID: hintGenerateCapability.PromptID, PromptVersion: hintGenerateCapability.PromptVersion},
+		{Name: revisionAssessCapability.Name, PromptID: revisionAssessCapability.PromptID, PromptVersion: revisionAssessCapability.PromptVersion},
+		{Name: transferGenerateCapability.Name, PromptID: transferGenerateCapability.PromptID, PromptVersion: transferGenerateCapability.PromptVersion},
+		{Name: transferScoreCapability.Name, PromptID: transferScoreCapability.PromptID, PromptVersion: transferScoreCapability.PromptVersion},
 	} {
 		mustRegisterCapabilityInfo(info)
 	}

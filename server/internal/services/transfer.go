@@ -14,6 +14,8 @@ type RubricDimRef struct {
 	Code     string `json:"code"`
 	Title    string `json:"title"`
 	MaxScore int    `json:"maxScore"`
+	// Keywords 是模型生成题目附带的评分要点词，供模型评分失败时的规则兜底使用。
+	Keywords []string `json:"keywords,omitempty"`
 }
 
 // RubricFeedback 是单个维度的评分与理由。
@@ -63,6 +65,8 @@ type TransferState struct {
 	SimilarityMax     float64           `json:"similarityMax"`
 	MatchedKeywords   []string          `json:"matchedKeywords"`
 	MissingPoints     []string          `json:"missingPoints"`
+	ScoreSummary      string            `json:"scoreSummary,omitempty"`
+	ScoringSource     string            `json:"scoringSource,omitempty"`
 }
 
 // GenerateInput 描述一次迁移题生成请求：当前任务类型、学生尚未解决的问题（以命中的问题类型表示）、
@@ -76,6 +80,8 @@ type GenerateInput struct {
 	UsedTopics     []string
 	ExampleTexts   []string
 	Seed           string
+	// ReportContext 是当前报告的证据摘要，供模型生成与报告不同的新情境题。
+	ReportContext string
 }
 
 // GenerationInfo 记录生成过程，便于界面标注题目来源并接受复核（需求文档 5 节）。
@@ -382,7 +388,7 @@ func NewTransferState(item content.TransferItem) TransferState {
 		Disclaimer:        content.TransferDisclaimer,
 		GenerationNote:    content.TransferGenerationNotice,
 		Source:            source,
-		SourceLabel:       transferSourceLabels,
+		SourceLabel:       transferSourceLabel(source),
 		VariantCode:       item.VariantCode,
 		FamilyLabel:       item.FamilyLabel,
 		ParamsUsed:        item.ParamsUsed,
@@ -390,6 +396,13 @@ func NewTransferState(item content.TransferItem) TransferState {
 		MatchedKeywords:   []string{},
 		MissingPoints:     []string{},
 	}
+}
+
+func transferSourceLabel(source string) string {
+	if source == content.SourceLLMGenerated {
+		return "大模型结合任务与薄弱点生成"
+	}
+	return transferSourceLabels
 }
 
 func nonNil(list []string) []string {
@@ -454,27 +467,94 @@ func ScoreTransfer(item content.TransferItem, answer string) TransferState {
 	state.MatchedKeywords = dedupe(matchedAll)
 	state.MissingPoints = missing
 	state.Disclaimer = content.TransferDisclaimer
+	state.ScoringSource = "rule"
 	return state
 }
 
-// ScoreTransferState 依据已保存的题目编号重建题目并评分，用于学生记录中只保存题目编号的场景。
+// ScoreTransferState 依据已保存的题目编号重建题目并评分；对模型生成的题目则用其内置
+// 评分要点词做确定性兜底评分（大模型评分在 API 层优先调用）。
 func ScoreTransferState(state TransferState, answer string) (TransferState, bool) {
-	item, ok := content.ResolveTransferItem(state.ItemID)
-	if !ok {
-		return state, false
+	if item, ok := content.ResolveTransferItem(state.ItemID); ok {
+		scored := ScoreTransfer(item, answer)
+		scored.SelectionReason = state.SelectionReason
+		scored.DedupNote = state.DedupNote
+		scored.ComparedItems = state.ComparedItems
+		scored.SimilarityMax = state.SimilarityMax
+		scored.Source = state.Source
+		scored.SourceLabel = state.SourceLabel
+		scored.GenerationNote = state.GenerationNote
+		scored.Disclaimer = state.Disclaimer
+		return scored, true
 	}
-	scored := ScoreTransfer(item, answer)
-	scored.SelectionReason = state.SelectionReason
-	scored.DedupNote = state.DedupNote
-	scored.ComparedItems = state.ComparedItems
-	scored.SimilarityMax = state.SimilarityMax
-	return scored, true
+	if len(state.Rubric) > 0 {
+		return scoreGeneratedStateFallback(state, answer), true
+	}
+	return state, false
 }
 
-// RevealReference 在学生已作答后填充参考答案与期望要点。
+// scoreGeneratedStateFallback 用生成题目的维度要点词做确定性回退评分。
+func scoreGeneratedStateFallback(state TransferState, answer string) TransferState {
+	low := strings.ToLower(answer)
+	scored := state
+	scored.Answer = answer
+	scored.Answered = true
+	scored.ScoredAt = nowISO()
+	scored.Completed = false
+	scored.RubricFeedback = make([]RubricFeedback, 0, len(state.Rubric))
+	total := 0
+	matchedAll := []string{}
+	missing := []string{}
+	for _, dim := range state.Rubric {
+		score := 0
+		matched := []string{}
+		for _, kw := range dim.Keywords {
+			kw = strings.TrimSpace(kw)
+			if kw != "" && strings.Contains(low, strings.ToLower(kw)) {
+				score++
+				matched = append(matched, kw)
+			}
+		}
+		if score > dim.MaxScore {
+			score = dim.MaxScore
+		}
+		reason := "未覆盖该维度的评分要点。"
+		if score >= dim.MaxScore {
+			reason = "覆盖了该维度的全部评分要点。"
+		} else if score > 0 {
+			reason = "覆盖了部分评分要点：" + strings.Join(dedupe(matched), "、") + "。"
+		}
+		total += score
+		matchedAll = append(matchedAll, matched...)
+		if score < dim.MaxScore {
+			missing = append(missing, dim.Title)
+		}
+		scored.RubricFeedback = append(scored.RubricFeedback, RubricFeedback{
+			Code: dim.Code, Title: dim.Title, Score: score, MaxScore: dim.MaxScore,
+			Reason: reason, MatchedKeywords: dedupe(matched),
+		})
+	}
+	scored.Score = total
+	scored.ScoreLabel = fmt.Sprintf("%d / %d", total, state.MaxScore)
+	scored.MatchedKeywords = dedupe(matchedAll)
+	scored.MissingPoints = missing
+	scored.ScoringSource = "rule"
+	scored.Disclaimer = content.TransferDisclaimer
+	return scored
+}
+
+// RevealReference 在学生已作答后填充参考答案与期望要点；未作答时清空参考答案字段，
+// 避免模型生成并保存在状态里的参考答案提前泄露给前端。
 func RevealReference(state TransferState) TransferState {
+	if !state.Answered {
+		state.ReferenceAnswer = ""
+		state.ExpectedPoints = nil
+		return state
+	}
+	if state.ReferenceAnswer != "" || len(state.ExpectedPoints) > 0 {
+		return state
+	}
 	item, ok := content.ResolveTransferItem(state.ItemID)
-	if !ok || !state.Answered {
+	if !ok {
 		return state
 	}
 	state.ReferenceAnswer = item.ReferenceAnswer

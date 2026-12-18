@@ -12,17 +12,32 @@ import (
 	"knowbr/server/internal/models"
 )
 
-// EvidenceItem 是证据卡里的一条结果或指标，带来源章节，便于学生对照原文。
+// EvidenceItem 是证据卡里的一条结果或指标，带来源章节与可回链的原文摘录。
 type EvidenceItem struct {
-	Label  string `json:"label"`
-	Value  string `json:"value"`
-	Source string `json:"source,omitempty"`
+	Label   string `json:"label"`
+	Value   string `json:"value"`
+	Source  string `json:"source,omitempty"`
+	Quote   string `json:"quote,omitempty"`
+	Section string `json:"section,omitempty"`
 }
 
 // EvidenceTypeRef 是证据类型标签：分类指标、训练过程、问答样例、系统设计等。
 type EvidenceTypeRef struct {
 	Code  string `json:"code"`
 	Label string `json:"label"`
+}
+
+// EvidenceAnchor 记录一个字段在报告中的章节与原文摘录，供回链核对。
+type EvidenceAnchor struct {
+	Section string `json:"section,omitempty"`
+	Quote   string `json:"quote,omitempty"`
+}
+
+// EvidenceClaim 是报告自身的核心声明与原文锚点。
+type EvidenceClaim struct {
+	Text    string `json:"text"`
+	Quote   string `json:"quote,omitempty"`
+	Section string `json:"section,omitempty"`
 }
 
 // EvidenceCard 是从报告里抽取的通用证据卡。
@@ -47,10 +62,22 @@ type EvidenceCard struct {
 	Metrics       *MatrixMetrics    `json:"metrics,omitempty"`
 	ClassLabels   []string          `json:"classLabels,omitempty"`
 	MatrixValues  [][]float64       `json:"matrixValues,omitempty"`
-	ReportChars   int               `json:"reportChars"`
-	SourceName    string            `json:"sourceName,omitempty"`
-	ParseSource   string            `json:"parseSource,omitempty"`
-	GeneratedAt   string            `json:"generatedAt"`
+	// 以下字段记录大模型抽取的附加证据与可追溯信息；规则版本保持为空（omitempty）。
+	Claims           []EvidenceClaim           `json:"claims,omitempty"`
+	Artifacts        []string                  `json:"artifacts,omitempty"`
+	FieldAnchors     map[string]EvidenceAnchor `json:"fieldAnchors,omitempty"`
+	ExtractionSource string                    `json:"extractionSource,omitempty"`
+	ExtractionModel  string                    `json:"extractionModel,omitempty"`
+	ExtractionPrompt string                    `json:"extractionPrompt,omitempty"`
+	ExtractionNote   string                    `json:"extractionNote,omitempty"`
+	Warnings         []string                  `json:"warnings,omitempty"`
+	ReportChars      int                       `json:"reportChars"`
+	SourceName       string                    `json:"sourceName,omitempty"`
+	ParseSource      string                    `json:"parseSource,omitempty"`
+	GeneratedAt      string                    `json:"generatedAt"`
+
+	// extractionProfile 是合并阶段暂存模型选择的画像，不对外序列化。
+	extractionProfile string
 }
 
 type mdSection struct {
@@ -78,6 +105,7 @@ var (
 	mdImage        = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
 	mdLink         = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 	mdCodeBlock    = regexp.MustCompile("(?s)```[^\\n]*\\n(.*?)```")
+	mdListMarker   = regexp.MustCompile(`^(?:[-*+]\s+|\d+[.、)]\s*)`)
 	mdFrontTitle   = regexp.MustCompile(`(?m)^title:\s*["']?([^"'\n]+)["']?\s*$`)
 	modelNameRegex = regexp.MustCompile(`(?i)\b(ResNet-?\d+|MobileNetV\d(?:-Small)?|CloudCNN|SimpleCNN|(?:[A-Za-z0-9]+)?CNN|MLP|LSTM|GRU|Transformer|BERT|LLaMA[\w-]*|Qwen[\w-]*|KNN|SVM|XGBoost|Random\s*Forest)\b`)
 	numberInText   = regexp.MustCompile(`\d+(?:\.\d+)?`)
@@ -586,6 +614,11 @@ func pickSection(sections []mdSection, words []string) (mdSection, bool) {
 	return mdSection{}, false
 }
 
+func stripListMarker(line string) string {
+	line = strings.TrimSpace(line)
+	return strings.TrimSpace(mdListMarker.ReplaceAllString(line, ""))
+}
+
 func condenseText(s string, maxRunes int) string {
 	s = mdImage.ReplaceAllString(s, "")
 	s = mdLink.ReplaceAllString(s, "$1")
@@ -596,8 +629,7 @@ func condenseText(s string, maxRunes int) string {
 		if line == "" || mdCodeFence.MatchString(line) {
 			continue
 		}
-		line = strings.TrimLeft(line, "-*+ ")
-		line = strings.TrimSpace(line)
+		line = stripListMarker(line)
 		if line == "" {
 			continue
 		}
@@ -615,7 +647,35 @@ func truncateText(s string, maxRunes int) string {
 	if maxRunes <= 1 {
 		return string(r[:maxRunes])
 	}
-	return strings.TrimSpace(string(r[:maxRunes-1])) + "…"
+	cut := trimDanglingMath(strings.TrimSpace(string(r[:maxRunes-1])))
+	return cut + "…"
+}
+
+// trimDanglingMath 去掉截断点处未闭合的公式，避免界面上残留半截 $...$ 或 \(...\)。
+func trimDanglingMath(s string) string {
+	dollars := 0
+	lastDollar := -1
+	for i := 0; i < len(s); i++ {
+		if s[i] != '$' || (i > 0 && s[i-1] == '\\') {
+			continue
+		}
+		if i+1 < len(s) && s[i+1] == '$' {
+			i++
+			continue
+		}
+		dollars++
+		lastDollar = i
+	}
+	if dollars%2 == 1 && lastDollar > 0 {
+		s = strings.TrimSpace(s[:lastDollar])
+	}
+	if idx := strings.LastIndex(s, `\[`); idx >= 0 && !strings.Contains(s[idx:], `\]`) {
+		s = strings.TrimSpace(s[:idx])
+	}
+	if idx := strings.LastIndex(s, `\(`); idx >= 0 && !strings.Contains(s[idx:], `\)`) {
+		s = strings.TrimSpace(s[:idx])
+	}
+	return strings.TrimRight(s, "，。；、：: ,;")
 }
 
 func parseMarkdownTables(md string) []mdTable {
@@ -871,7 +931,7 @@ func collectResultLines(md string) []mdLine {
 		if !matched {
 			continue
 		}
-		text := strings.TrimSpace(strings.TrimLeft(trimmed, "-*+ "))
+		text := stripListMarker(trimmed)
 		text = mdLink.ReplaceAllString(text, "$1")
 		if len([]rune(text)) < 4 {
 			continue
@@ -898,8 +958,7 @@ func extractBullets(text string, max int) []string {
 	lines := strings.Split(text, "\n")
 	out := make([]string, 0, max)
 	for _, line := range lines {
-		line = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "-*+0123456789.、 "))
-		line = strings.TrimSpace(line)
+		line = stripListMarker(line)
 		if len([]rune(line)) < 4 {
 			continue
 		}
@@ -919,7 +978,7 @@ func scanLinesWithKeywords(md string, keywords []string, max int) []string {
 		if len([]rune(line)) < 6 || strings.HasPrefix(line, "|") {
 			continue
 		}
-		line = strings.TrimSpace(strings.TrimLeft(line, "-*+0123456789.、 "))
+		line = stripListMarker(line)
 		low := strings.ToLower(line)
 		for _, kw := range keywords {
 			if strings.Contains(low, strings.ToLower(kw)) {

@@ -65,6 +65,8 @@ type Revision struct {
 	Points            []string `json:"points"`
 	AddressedKeywords []string `json:"addressedKeywords"`
 	MissingKeywords   []string `json:"missingKeywords"`
+	// Source 标注分析来源：llm 表示大模型判断，rule 表示规则证据组。
+	Source string `json:"source,omitempty"`
 }
 
 // HintState 记录提示等级推进状态与教师介入判断。
@@ -148,8 +150,10 @@ type Session struct {
 
 // AgentRun 记录智能体每一次决策运行，供教师视图观测、回放与评测使用。
 type AgentRun struct {
-	ID               string    `gorm:"primaryKey;size:40" json:"id"`
-	SessionID        string    `gorm:"size:40;index" json:"sessionId"`
+	ID        string `gorm:"primaryKey;size:40" json:"id"`
+	SessionID string `gorm:"size:40;index" json:"sessionId"`
+	// Kind 区分决策运行（decision）与模型能力运行（capability）。
+	Kind             string    `gorm:"size:16;index" json:"kind,omitempty"`
 	CreatedAt        time.Time `json:"createdAt"`
 	TraceID          string    `gorm:"size:40;index" json:"traceId"`
 	Engine           string    `gorm:"size:32" json:"engine"`
@@ -182,6 +186,7 @@ type AgentFallback struct {
 type AgentRunDTO struct {
 	ID               string          `json:"id"`
 	SessionID        string          `json:"sessionId"`
+	Kind             string          `json:"kind,omitempty"`
 	CreatedAt        string          `json:"createdAt"`
 	TraceID          string          `json:"traceId"`
 	Engine           string          `json:"engine"`
