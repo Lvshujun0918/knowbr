@@ -285,6 +285,7 @@ export interface Revision {
   points: string[] | null
   addressedKeywords: string[] | null
   missingKeywords: string[] | null
+  source?: string
 }
 
 export interface HintState {
@@ -302,6 +303,7 @@ export interface RubricDimRef {
   code: string
   title: string
   maxScore: number
+  keywords?: string[] | null
 }
 
 export interface RubricFeedback {
@@ -348,6 +350,8 @@ export interface TransferState {
   similarityMax: number
   matchedKeywords: string[] | null
   missingPoints: string[] | null
+  scoreSummary?: string
+  scoringSource?: string
 }
 
 /* ---------------- 学习反馈 ---------------- */
@@ -421,11 +425,24 @@ export interface EvidenceItem {
   label: string
   value: string
   source?: string
+  quote?: string
+  section?: string
 }
 
 export interface EvidenceTypeRef {
   code: string
   label: string
+}
+
+export interface EvidenceAnchor {
+  section?: string
+  quote?: string
+}
+
+export interface EvidenceClaim {
+  text: string
+  quote?: string
+  section?: string
 }
 
 /** 从报告里抽取的通用证据卡：通用字段 + 按需出现的专项内容。 */
@@ -452,6 +469,14 @@ export interface EvidenceCard {
   sourceName?: string
   parseSource?: string
   generatedAt: string
+  claims?: EvidenceClaim[] | null
+  artifacts?: string[] | null
+  fieldAnchors?: Record<string, EvidenceAnchor> | null
+  extractionSource?: string
+  extractionModel?: string
+  extractionPrompt?: string
+  extractionNote?: string
+  warnings?: string[] | null
 }
 
 export interface Material {
@@ -746,6 +771,7 @@ export interface AgentFallback {
 export interface AgentRun {
   id: string
   sessionId: string
+  kind?: string
   createdAt: string
   traceId: string
   engine: string

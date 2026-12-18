@@ -666,7 +666,7 @@ onMounted(() => {
                 <span class="panel-head__icon"><UIcon name="i-lucide-square-activity" aria-hidden="true" /></span>
                 <div>
                   <h2 id="agent-title" class="panel-head__title">智能体运行质量</h2>
-                  <p class="panel-head__desc">基于已保存的决策运行记录统计；回退率 = 触发回退的运行数 / 决策运行总数。</p>
+                  <p class="panel-head__desc">基于已保存的智能体决策与模型能力运行记录统计；回退率 = 触发回退的运行数 / 运行总数。</p>
                 </div>
               </div>
             </header>
@@ -692,7 +692,7 @@ onMounted(() => {
                 </div>
                 <dl class="agent-metrics">
                   <div class="agent-metric">
-                    <dt>决策运行</dt>
+                    <dt>运行总数</dt>
                     <dd>{{ agentQuality.totalRuns }}<span>次</span></dd>
                   </div>
                   <div class="agent-metric">
@@ -717,7 +717,7 @@ onMounted(() => {
 
               <div class="agent-block">
                 <h3 class="agent-block__title">引擎分布</h3>
-                <p v-if="engineRows.length === 0" class="panel-empty panel-empty--tight">暂无决策运行记录。</p>
+                <p v-if="engineRows.length === 0" class="panel-empty panel-empty--tight">暂无智能体运行记录。</p>
                 <ul v-else class="engine-list">
                   <li v-for="row in engineRows" :key="row.code" class="engine-row">
                     <span class="engine-row__label">{{ row.label }}</span>
