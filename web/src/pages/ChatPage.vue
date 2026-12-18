@@ -32,7 +32,30 @@ const sending = ref(false)
 const progressText = ref('')
 const liveReply = ref('')
 const liveCapability = ref('')
+type PendingKind = '' | 'answer' | 'diagnosis' | 'hint' | 'revision' | 'transfer' | 'transfer_answer' | 'summary'
+const pendingKind = ref<PendingKind>('')
 const exporting = ref<'' | 'md' | 'txt'>('')
+
+const pendingLabel = computed(() => {
+  switch (pendingKind.value) {
+    case 'answer':
+      return '正在组织回答…'
+    case 'diagnosis':
+      return '正在核对你的解释与报告证据…'
+    case 'hint':
+      return '正在生成下一级提示…'
+    case 'revision':
+      return '正在分析修正解释…'
+    case 'transfer':
+      return '正在生成迁移测试题…'
+    case 'transfer_answer':
+      return '正在评分迁移答案…'
+    case 'summary':
+      return '正在生成学习反馈…'
+    default:
+      return ''
+  }
+})
 const input = ref('')
 const composerMode = ref<'ask' | 'revision'>('ask')
 const transferAnswers = reactive<Record<number, string>>({})
@@ -83,6 +106,7 @@ function scrollToBottom(): void {
 }
 
 function applyResponse(res: ChatResponse): void {
+  pendingKind.value = ''
   session.value = res.session
   messages.value = res.messages
   if (res.agent) lastAgent.value = res.agent
@@ -114,6 +138,7 @@ async function loadChat(): Promise<void> {
   loading.value = true
   loadError.value = ''
   lastAgent.value = null
+  pendingKind.value = ''
   clearLiveReply()
   try {
     const res = await api.getChat(props.id)
@@ -132,6 +157,13 @@ async function send(): Promise<void> {
   sending.value = true
   progressText.value = ''
   clearLiveReply()
+  pendingKind.value =
+    composerMode.value === 'revision' && hasExplanation.value
+      ? 'revision'
+      : !hasExplanation.value
+        ? 'diagnosis'
+        : 'answer'
+  void nextTick(scrollToBottom)
   const onProgress = (p: { message?: string }): void => {
     if (p.message) progressText.value = p.message
   }
@@ -148,6 +180,7 @@ async function send(): Promise<void> {
   } finally {
     sending.value = false
     progressText.value = ''
+    pendingKind.value = ''
     clearLiveReply()
   }
 }
@@ -161,6 +194,9 @@ async function runAction(
   sending.value = true
   progressText.value = ''
   clearLiveReply()
+  pendingKind.value =
+    action === 'hint' ? 'hint' : action === 'transfer' ? 'transfer' : action === 'transfer_answer' ? 'transfer_answer' : 'summary'
+  void nextTick(scrollToBottom)
   try {
     const res = await api.postChatAction(
       props.id,
@@ -178,6 +214,7 @@ async function runAction(
   } finally {
     sending.value = false
     progressText.value = ''
+    pendingKind.value = ''
     clearLiveReply()
   }
 }
@@ -236,6 +273,10 @@ watch(
     void nextTick(scrollToBottom)
   },
 )
+
+watch(pendingKind, () => {
+  void nextTick(scrollToBottom)
+})
 
 </script>
 
@@ -480,7 +521,73 @@ watch(
             <div class="chat-bubble chat-bubble--assistant live-reply">{{ liveReply }}<span class="live-cursor" aria-hidden="true"></span></div>
           </div>
 
-          <p v-if="messages.length === 0 && !liveReply" class="state-inline">还没有对话，先在下方开始吧。</p>
+          <template v-if="pendingKind && !liveReply">
+            <div v-if="pendingKind === 'answer'" class="chat-row chat-row--assistant">
+              <div class="chat-bubble chat-bubble--assistant msg-skeleton msg-skeleton--bubble" role="status" aria-live="polite">
+                <span class="skeleton-status">
+                  <span class="spinner spinner--sm skeleton-spinner" aria-hidden="true"></span>
+                  {{ progressText || pendingLabel }}
+                </span>
+                <span class="skeleton-line" style="width: 88%"></span>
+                <span class="skeleton-line" style="width: 70%"></span>
+                <span class="skeleton-line" style="width: 44%"></span>
+              </div>
+            </div>
+            <article v-else class="msg-card msg-skeleton" role="status" aria-live="polite">
+              <header class="msg-card__head">
+                <span class="skeleton-status">
+                  <span class="spinner spinner--sm skeleton-spinner" aria-hidden="true"></span>
+                  {{ pendingLabel }}
+                </span>
+                <span class="msg-card__muted">{{ progressText || '处理中' }}</span>
+              </header>
+              <template v-if="pendingKind === 'diagnosis'">
+                <span class="skeleton-line" style="width: 74%"></span>
+                <span class="skeleton-line" style="width: 94%"></span>
+                <span class="skeleton-line" style="width: 84%"></span>
+                <div class="skeleton-block">
+                  <span class="skeleton-line" style="width: 36%"></span>
+                  <span class="skeleton-line" style="width: 90%"></span>
+                  <span class="skeleton-line" style="width: 72%"></span>
+                </div>
+                <div class="skeleton-block">
+                  <span class="skeleton-line" style="width: 42%"></span>
+                  <span class="skeleton-line" style="width: 82%"></span>
+                </div>
+                <span class="skeleton-chip" style="width: 62%"></span>
+              </template>
+              <template v-else-if="pendingKind === 'hint' || pendingKind === 'revision' || pendingKind === 'summary'">
+                <span class="skeleton-line" style="width: 82%"></span>
+                <span class="skeleton-line" style="width: 64%"></span>
+                <span class="skeleton-line" style="width: 52%"></span>
+                <span class="skeleton-line" style="width: 34%"></span>
+              </template>
+              <template v-else-if="pendingKind === 'transfer'">
+                <span class="skeleton-line" style="width: 92%"></span>
+                <span class="skeleton-line" style="width: 86%"></span>
+                <span class="skeleton-line" style="width: 95%"></span>
+                <div class="skeleton-chips">
+                  <span class="skeleton-chip"></span>
+                  <span class="skeleton-chip"></span>
+                  <span class="skeleton-chip"></span>
+                </div>
+                <div class="skeleton-block">
+                  <span class="skeleton-line" style="width: 68%"></span>
+                </div>
+              </template>
+              <template v-else-if="pendingKind === 'transfer_answer'">
+                <span class="skeleton-line" style="width: 62%"></span>
+                <div class="skeleton-chips">
+                  <span class="skeleton-chip"></span>
+                  <span class="skeleton-chip"></span>
+                  <span class="skeleton-chip"></span>
+                </div>
+                <span class="skeleton-line" style="width: 46%"></span>
+              </template>
+            </article>
+          </template>
+
+          <p v-if="messages.length === 0 && !liveReply && !pendingKind" class="state-inline">还没有对话，先在下方开始吧。</p>
         </div>
 
         <div v-if="actionError" class="chat-error" role="alert">{{ actionError }}</div>
@@ -704,6 +811,68 @@ watch(
 }
 .live-reply {
   border-style: dashed;
+}
+.msg-skeleton {
+  display: grid;
+  gap: 8px;
+}
+.msg-skeleton--bubble {
+  min-width: min(420px, 86%);
+}
+.skeleton-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-small);
+  color: var(--c-ink-2);
+}
+.skeleton-spinner {
+  flex: none;
+}
+.skeleton-line,
+.skeleton-chip,
+.skeleton-block {
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-line);
+  animation: skeletonPulse 1.5s ease-in-out infinite;
+}
+.skeleton-line {
+  display: block;
+  height: 10px;
+  border-radius: 3px;
+}
+.skeleton-block {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+}
+.skeleton-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.skeleton-chip {
+  display: inline-block;
+  height: 20px;
+  width: 78px;
+  border-radius: 999px;
+}
+@keyframes skeletonPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line,
+  .skeleton-chip,
+  .skeleton-block {
+    animation: none;
+  }
 }
 .live-cursor {
   display: inline-block;

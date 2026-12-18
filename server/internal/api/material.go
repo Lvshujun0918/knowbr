@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -236,7 +238,7 @@ func (s *Server) finalizeMaterial(ctx context.Context, m *models.Material, markd
 		fallbackTitle = m.SourceName
 	}
 	markdown = services.NormalizeReportMarkdown(markdown)
-	card := services.ExtractEvidenceWithLLM(ctx, s.llm, markdown, fallbackTitle)
+	card := s.materialEvidenceCard(ctx, markdown, fallbackTitle, parseSource)
 	sub := services.EvidenceToSubmission(card, markdown)
 	m.Markdown = markdown
 	m.ParseSource = parseSource
@@ -248,6 +250,28 @@ func (s *Server) finalizeMaterial(ctx context.Context, m *models.Material, markd
 		m.Title = card.Title
 	}
 	m.UpdatedAt = time.Now().UTC()
+}
+
+// materialEvidenceCard 生成证据卡；内置演示报告内容固定，抽取出的大模型证据卡按内容哈希缓存，
+// 重复载入演示时直接复用，避免每次都让学生等待模型分块抽取。只缓存真正由大模型产出的结果，
+// 失败回退的规则版本不缓存，便于下次重试模型。
+func (s *Server) materialEvidenceCard(ctx context.Context, markdown, fallbackTitle, parseSource string) services.EvidenceCard {
+	cacheable := parseSource == "builtin-demo"
+	key := ""
+	if cacheable {
+		sum := sha256.Sum256([]byte(markdown + "\x00" + fallbackTitle))
+		key = hex.EncodeToString(sum[:])
+		if cached, ok := s.demoEvidence.Load(key); ok {
+			if card, ok := cached.(services.EvidenceCard); ok {
+				return card
+			}
+		}
+	}
+	card := services.ExtractEvidenceWithLLM(ctx, s.llm, markdown, fallbackTitle)
+	if cacheable && card.ExtractionSource == "llm" {
+		s.demoEvidence.Store(key, card)
+	}
+	return card
 }
 
 // GetMaterial 处理 GET /api/materials/:id。

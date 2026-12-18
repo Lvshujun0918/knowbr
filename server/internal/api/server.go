@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -37,6 +38,8 @@ type Server struct {
 	startedAt   time.Time
 	materialDir string
 	mineru      *services.MinerUClient
+	// demoEvidence 缓存内置演示报告的大模型证据卡（按内容哈希），重复载入演示时无需再次等待模型抽取。
+	demoEvidence sync.Map
 }
 
 // NewServer 构造服务端。

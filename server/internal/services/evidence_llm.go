@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"knowbr/server/internal/content"
@@ -277,15 +278,47 @@ func ExtractEvidenceWithLLM(ctx context.Context, c *LLMClient, markdown, fallbac
 	used := false
 	filled := map[string]bool{}
 	var lastErr error
-	for i, chunk := range chunks {
-		ReportProgress(ctx, "evidence", fmt.Sprintf("正在抽取证据卡（第 %d/%d 部分）…", i+1, len(chunks)))
-		in := evidenceExtractIn{Chunk: chunk, Profiles: profiles, Part: fmt.Sprintf("第 %d/%d 部分", i+1, len(chunks))}
+	// 分块抽取互不依赖，并发执行缩短长报告等待；合并仍按原文分块顺序进行，保持结果确定。
+	type evidenceChunkResult struct {
+		index int
+		out   evidenceExtractOut
+		err   error
+	}
+	results := make([]evidenceChunkResult, len(chunks))
+	if len(chunks) == 1 {
+		ReportProgress(ctx, "evidence", fmt.Sprintf("正在抽取证据卡（第 1/%d 部分）…", len(chunks)))
+		in := evidenceExtractIn{Chunk: chunks[0], Profiles: profiles, Part: fmt.Sprintf("第 1/%d 部分", len(chunks))}
 		out, err := ExecuteCapability(ctx, c, evidenceExtractCapability, in)
-		if err != nil {
-			lastErr = err
+		results[0] = evidenceChunkResult{index: 0, out: out, err: err}
+	} else {
+		ReportProgress(ctx, "evidence", fmt.Sprintf("正在并行抽取证据卡（共 %d 部分）…", len(chunks)))
+		const maxConcurrent = 3
+		sem := make(chan struct{}, maxConcurrent)
+		resultCh := make(chan evidenceChunkResult, len(chunks))
+		var wg sync.WaitGroup
+		for i, chunk := range chunks {
+			wg.Add(1)
+			go func(i int, chunk string) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				in := evidenceExtractIn{Chunk: chunk, Profiles: profiles, Part: fmt.Sprintf("第 %d/%d 部分", i+1, len(chunks))}
+				out, err := ExecuteCapability(ctx, c, evidenceExtractCapability, in)
+				resultCh <- evidenceChunkResult{index: i, out: out, err: err}
+			}(i, chunk)
+		}
+		wg.Wait()
+		close(resultCh)
+		for res := range resultCh {
+			results[res.index] = res
+		}
+	}
+	for i, res := range results {
+		if res.err != nil {
+			lastErr = res.err
 			continue
 		}
-		merged := mergeEvidenceOutput(&card, out, chunk, md, filled)
+		merged := mergeEvidenceOutput(&card, res.out, chunks[i], md, filled)
 		if merged {
 			used = true
 		}
