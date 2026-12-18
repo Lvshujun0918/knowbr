@@ -187,14 +187,6 @@ func (c *LLMClient) DecideWithReActOptions(ctx context.Context, in AgentInput, b
 	return step, nil
 }
 
-// maxTokensPtr 只在配置了上限时才传，0 表示交给服务端默认值。
-func maxTokensPtr(n int) *int {
-	if n <= 0 {
-		return nil
-	}
-	return &n
-}
-
 // reactTools 从统一工具注册表构造 ReAct 工具，并把每次调用记录成可展示的工具轨迹。
 // onEvent 非空时，工具的开始与结束也会实时回调出去。
 func reactToolsWithBudget(in AgentInput, candidates []string, onEvent func(AgentEvent), maxResultRunes int) ([]tool.BaseTool, *[]AgentToolCall) {

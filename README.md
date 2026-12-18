@@ -221,7 +221,7 @@ docker run -d --name knowbr -p 8080:8080 \
   -e ZXQ_LLM_API_KEY='<YOUR_API_KEY>' \
   -e ZXQ_LLM_BASE_URL='<YOUR_BASE_URL>' \
   -e ZXQ_LLM_MODEL='<YOUR_MODEL>' \
-  -e ZXQ_LLM_MAX_TOKENS=4096 -e ZXQ_LLM_TIMEOUT_SECONDS=90 \
+  -e ZXQ_LLM_TIMEOUT_SECONDS=90 \
   -v knowbr-data:/app/data ghcr.nju.edu.cn/lvshujun0918/knowbr:latest
 ```
 
@@ -279,7 +279,7 @@ cd ../server && go run .      # 后端会自动托管 ../web/dist，访问 http:
 ## 配置说明
 
 - **规则模板模式**：不配置 `ZXQ_LLM_API_KEY` 时，`GET /api/meta` 返回 `mode.code = "rule"`，界面显示「规则模板模式」。证据抽取、材料检查、诊断、三级提示、修正分析、迁移出题/评分与学习摘要全部由内置规则与程序完成，功能不缺失。
-- **大模型增强模式**：配置 `ZXQ_LLM_API_KEY`（可选 `ZXQ_LLM_BASE_URL`、`ZXQ_LLM_MODEL`、`ZXQ_LLM_TIMEOUT_SECONDS`、`ZXQ_LLM_MAX_TOKENS`、`ZXQ_LLM_EXTRA_HEADERS`、`ZXQ_LLM_USER_AGENT`）。密钥只放在服务端，前端拿不到。
+- **大模型增强模式**：配置 `ZXQ_LLM_API_KEY`（可选 `ZXQ_LLM_BASE_URL`、`ZXQ_LLM_MODEL`、`ZXQ_LLM_TIMEOUT_SECONDS`、`ZXQ_LLM_EXTRA_HEADERS`、`ZXQ_LLM_USER_AGENT`）。密钥只放在服务端，前端拿不到。
 
 ### 基础与模型配置
 
@@ -293,7 +293,6 @@ cd ../server && go run .      # 后端会自动托管 ../web/dist，访问 http:
 | `ZXQ_LLM_BASE_URL` | `https://api.openai.com/v1` | 模型服务地址，任何 OpenAI 兼容 Chat Completions 服务均可接入 |
 | `ZXQ_LLM_MODEL` | `gpt-4o-mini` | 模型名 |
 | `ZXQ_LLM_TIMEOUT_SECONDS` | `20` | 流式调用等待首个输出与相邻增量间隔的上限，不限制整段流式响应总时长；超过该时间没有新输出即中断并回退规则模式。转发层忽略 stream 参数返回完整 JSON 时仍按单次调用总时长处理。遇到 429 或网关 5xx 会先退避重试两次；输出校验失败会自动修复重试一次 |
-| `ZXQ_LLM_MAX_TOKENS` | `0` | 单次回复输出上限；`0` 或留空表示不传。推理类模型请显式调大，否则思维链会占满额度、正文可能被截断 |
 | `ZXQ_LLM_DISABLED` | `false` | 设为 `true` 可强制关闭大模型（即使配置了密钥） |
 | `ZXQ_LLM_USER_AGENT` | `zhixingqiao-knowbr/1.0` | 声明调用方身份，便于服务端区分流量 |
 | `ZXQ_LLM_EXTRA_HEADERS` | 空 | 附加请求头，格式为 `名称=取值`，多项用 `;`、`,` 或换行分隔；`{{session}}` 会替换为当前学习会话编号 |

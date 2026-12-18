@@ -33,9 +33,6 @@ type LLMConfig struct {
 	ExtraHeaders map[string]string
 	// UserAgent 标识调用方身份；默认值不是通用 SDK，便于服务端区分流量。
 	UserAgent string
-	// MaxTokens 是单次回复的输出上限；0 表示不传，交给服务端默认值。
-	// 推理类模型（如 GLM-4.7）会把思维链也算进这个额度，需要显式调大。
-	MaxTokens int
 }
 
 // defaultUserAgent 是本应用对外声明的客户端标识。
@@ -55,12 +52,6 @@ func LoadLLMConfig() LLMConfig {
 	baseURL := strings.TrimRight(firstNonEmpty(os.Getenv("ZXQ_LLM_BASE_URL"), "https://api.openai.com/v1"), "/")
 	apiKey := firstNonEmpty(os.Getenv("ZXQ_LLM_API_KEY"), os.Getenv("OPENAI_API_KEY"))
 	model := firstNonEmpty(os.Getenv("ZXQ_LLM_MODEL"), "gpt-4o-mini")
-	maxTokens := 0
-	if v := strings.TrimSpace(os.Getenv("ZXQ_LLM_MAX_TOKENS")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			maxTokens = n
-		}
-	}
 	enabled := apiKey != "" && strings.ToLower(strings.TrimSpace(os.Getenv("ZXQ_LLM_DISABLED"))) != "true"
 	return LLMConfig{
 		Enabled:      enabled,
@@ -70,7 +61,6 @@ func LoadLLMConfig() LLMConfig {
 		Timeout:      timeout,
 		ExtraHeaders: parseExtraHeaders(os.Getenv("ZXQ_LLM_EXTRA_HEADERS")),
 		UserAgent:    firstNonEmpty(os.Getenv("ZXQ_LLM_USER_AGENT"), defaultUserAgent),
-		MaxTokens:    maxTokens,
 	}
 }
 
@@ -132,7 +122,6 @@ type chatRequest struct {
 	Model         string             `json:"model"`
 	Messages      []chatMessage      `json:"messages"`
 	Temperature   float64            `json:"temperature"`
-	MaxTokens     int                `json:"max_tokens,omitempty"`
 	Stream        bool               `json:"stream,omitempty"`
 	StreamOptions *chatStreamOptions `json:"stream_options,omitempty"`
 }
@@ -197,7 +186,6 @@ func (c *LLMClient) marshalChatRequest(system, user string, stream bool) ([]byte
 			{Role: "user", Content: user},
 		},
 		Temperature: 0.2,
-		MaxTokens:   c.cfg.MaxTokens,
 	}
 	if stream {
 		req.Stream = true
@@ -351,7 +339,7 @@ func (c *LLMClient) chatStreamOnce(ctx context.Context, body []byte, sessionID s
 	}
 	content := strings.TrimSpace(sb.String())
 	if content == "" {
-		return "", TokenUsage{}, false, errors.New("大模型返回了空内容：推理过程可能占满输出上限，可调大 ZXQ_LLM_MAX_TOKENS 后重试")
+		return "", TokenUsage{}, false, errors.New("大模型返回了空内容：可能被模型输出上限截断或推理过程未结束，请检查模型服务后重试")
 	}
 	return content, usage, false, nil
 }
@@ -441,7 +429,7 @@ func parseChatCompletion(raw []byte) (string, TokenUsage, error) {
 	}
 	content := strings.TrimSpace(parsed.Choices[0].Message.Content)
 	if content == "" {
-		return "", TokenUsage{}, errors.New("大模型返回了空内容：推理过程可能占满输出上限，可调大 ZXQ_LLM_MAX_TOKENS 后重试")
+		return "", TokenUsage{}, errors.New("大模型返回了空内容：可能被模型输出上限截断或推理过程未结束，请检查模型服务后重试")
 	}
 	var usage TokenUsage
 	if parsed.Usage != nil {

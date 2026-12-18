@@ -378,26 +378,24 @@ func TestLLMGivesUpAfterRetries(t *testing.T) {
 	}
 }
 
-func TestLLMSendsMaxTokensWhenConfigured(t *testing.T) {
+// 请求不得携带 max_tokens，长度交由模型服务自身默认策略决定。
+func TestLLMDoesNotSendMaxTokens(t *testing.T) {
 	quickRetry(t)
-	var seen int
+	var present bool
 	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var body map[string]any
 		_ = json.Unmarshal(raw, &body)
-		if v, ok := body["max_tokens"].(float64); ok {
-			seen = int(v)
-		}
+		_, present = body["max_tokens"]
 		_, _ = w.Write([]byte(chatBody(`{"ok":true}`)))
 	})
 	defer srv.Close()
-	client.cfg.MaxTokens = 2048
 
 	if _, err := client.Chat(context.Background(), "system", "user", "sess-3"); err != nil {
 		t.Fatalf("调用失败：%v", err)
 	}
-	if seen != 2048 {
-		t.Errorf("请求应带上 max_tokens=2048，实际解析到 %d", seen)
+	if present {
+		t.Error("请求体不应携带 max_tokens")
 	}
 }
 
@@ -412,8 +410,8 @@ func TestLLMEmptyContentIsAnError(t *testing.T) {
 	if err == nil {
 		t.Fatal("空内容应视为失败，不能当成有效回复")
 	}
-	if !strings.Contains(err.Error(), "ZXQ_LLM_MAX_TOKENS") {
-		t.Errorf("空内容错误应提示调大输出上限：%v", err)
+	if !strings.Contains(err.Error(), "空内容") {
+		t.Errorf("空内容错误应说明模型返回空内容：%v", err)
 	}
 }
 

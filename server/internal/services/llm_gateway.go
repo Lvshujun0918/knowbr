@@ -156,7 +156,6 @@ func (c *LLMClient) newToolCallingModel(ctx context.Context, sessionID string) (
 		Model:       c.cfg.Model,
 		Timeout:     c.cfg.Timeout,
 		HTTPClient:  httpc,
-		MaxTokens:   maxTokensPtr(c.cfg.MaxTokens),
 		Temperature: &temp,
 	})
 }
