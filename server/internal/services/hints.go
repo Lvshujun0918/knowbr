@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -345,7 +344,7 @@ var hintCapability = CapabilitySpec[hintCapIn, hintCapOut]{
 			Hint    string `json:"提示"`
 			Text    string `json:"text"`
 		}
-		if err := json.Unmarshal([]byte(extractJSONObject(raw)), &parsed); err != nil {
+		if err := unmarshalJSONBlock(raw, &parsed); err != nil {
 			return hintCapOut{}, fmt.Errorf("提示不是有效 JSON：%w", err)
 		}
 		text := strings.TrimSpace(firstNonEmpty(parsed.Content, parsed.Hint, parsed.Text))
@@ -360,20 +359,14 @@ var hintCapability = CapabilitySpec[hintCapIn, hintCapOut]{
 		if taskType == "" {
 			taskType = req.Diagnosis.TaskType
 		}
-		if utf8.RuneCountInString(out.Content) > hintLLMMaxRunes {
-			return fmt.Errorf("提示过长（%d 字），保持简短才像提示", utf8.RuneCountInString(out.Content))
-		}
 		for _, bad := range content.ForbiddenConcepts(taskType) {
 			if strings.Contains(out.Content, bad) {
 				return fmt.Errorf("提示越界到其它任务概念「%s」", bad)
 			}
 		}
-		allowed := hintAllowedNumbers(req)
+		allowed := hintAllowedNumbers(req, in.Base.Content)
 		if bad, _ := ungroundedNumber(out.Content, allowed); bad != "" {
 			return fmt.Errorf("提示引入了未提供的数值「%s」", bad)
-		}
-		if req.Level == 1 && !strings.ContainsAny(out.Content, "？?") {
-			return errors.New("一级提示应以问句收尾，只给观察方向")
 		}
 		return nil
 	},
@@ -456,23 +449,14 @@ var hintGenerateCapability = CapabilitySpec[hintCapIn, hintGenerateOut]{
 		if out.Content == "" {
 			return errors.New("模型没有给出提示正文")
 		}
-		if utf8.RuneCountInString(out.Content) > hintLLMMaxRunes {
-			return fmt.Errorf("提示过长（%d 字），保持简短才像提示", utf8.RuneCountInString(out.Content))
-		}
 		taskType := hintTaskType(in.Req)
 		for _, bad := range content.ForbiddenConcepts(taskType) {
 			if strings.Contains(out.Content, bad) {
 				return fmt.Errorf("提示越界到其它任务概念「%s」", bad)
 			}
 		}
-		if bad, _ := ungroundedNumber(out.Content, hintAllowedNumbers(in.Req)); bad != "" {
+		if bad, _ := ungroundedNumber(out.Content, hintAllowedNumbers(in.Req, in.Base.Content)); bad != "" {
 			return fmt.Errorf("提示引入了未提供的数值「%s」", bad)
-		}
-		if in.Req.Level == 1 && in.Base.Socratic && !strings.ContainsAny(out.Content, "？?") {
-			return errors.New("一级提示应以问句收尾，只给观察方向")
-		}
-		if len([]rune(strings.TrimSpace(out.TargetKnowledge))) > 60 {
-			return errors.New("目标知识点过长")
 		}
 		return nil
 	},
@@ -515,8 +499,97 @@ func hintClaimsFacts(req HintRequest) string {
 	return strings.TrimSpace(b.String())
 }
 
+// normalizeHintContent 确定性收敛提示长度并补齐一级提示的问句收尾，
+// 这些属于格式性偏差，不触发整条回退到规则模板。
+func normalizeHintContent(content string, level int, socratic bool) string {
+	content = strings.TrimSpace(content)
+	if level == 1 && socratic && !strings.ContainsAny(content, "？?") {
+		content += " 你会怎么用材料里的证据验证这一点？"
+	}
+	if utf8.RuneCountInString(content) <= hintLLMMaxRunes {
+		return content
+	}
+	runes := []rune(content)
+	cut := runes[:hintLLMMaxRunes]
+	idx := -1
+	for i := len(cut) - 1; i >= hintLLMMaxRunes/2; i-- {
+		switch cut[i] {
+		case '。', '！', '？', '!', '?', '\n':
+			idx = i
+		}
+		if idx >= 0 {
+			break
+		}
+	}
+	var out string
+	if idx >= 0 {
+		out = strings.TrimSpace(string(cut[:idx+1]))
+	} else {
+		out = strings.TrimSpace(string(cut[:hintLLMMaxRunes-1])) + "…"
+	}
+	if level == 1 && socratic && !strings.ContainsAny(out, "？?") {
+		for i := len(splitHintSentences(content)) - 1; i >= 0; i-- {
+			sentence := splitHintSentences(content)[i]
+			if strings.ContainsAny(sentence, "？?") && utf8.RuneCountInString(sentence) <= 100 {
+				budget := hintLLMMaxRunes - utf8.RuneCountInString(sentence) - 1
+				if budget > 40 {
+					out = strings.TrimSpace(truncateHintAtSentence(content, budget) + " " + sentence)
+				}
+				break
+			}
+		}
+		if !strings.ContainsAny(out, "？?") {
+			out = strings.TrimSpace(out + " 你怎么验证？")
+		}
+	}
+	return out
+}
+
+func splitHintSentences(text string) []string {
+	out := []string{}
+	var b strings.Builder
+	for _, r := range text {
+		b.WriteRune(r)
+		if strings.ContainsRune("。！？!?\n", r) {
+			if s := strings.TrimSpace(b.String()); s != "" {
+				out = append(out, s)
+			}
+			b.Reset()
+		}
+	}
+	if s := strings.TrimSpace(b.String()); s != "" {
+		out = append(out, s)
+	}
+	return out
+}
+
+func truncateHintAtSentence(text string, budget int) string {
+	var b strings.Builder
+	used := 0
+	for _, sentence := range splitHintSentences(text) {
+		n := utf8.RuneCountInString(sentence)
+		if used+n > budget {
+			break
+		}
+		if b.Len() > 0 {
+			b.WriteString(" ")
+		}
+		b.WriteString(sentence)
+		used += n
+	}
+	if b.Len() == 0 {
+		r := []rune(text)
+		if len(r) > budget {
+			r = r[:budget]
+		}
+		return strings.TrimSpace(string(r)) + "…"
+	}
+	return strings.TrimSpace(b.String())
+}
+
 // GenerateHintWithLLM 让大模型在三级提示策略约束下，自主选择本轮目标主张与知识点并生成提示。
-// 等级、禁止越界概念、数字有据与一级问句要求仍由程序校验；失败时调用方沿用规则模板。
+// 禁止越界概念与编造数字仍由程序校验（失败先修复重试），长度与问句格式由程序收敛，
+// 不再因格式性偏差回退规则模板。
 func GenerateHintWithLLM(ctx context.Context, c *LLMClient, req HintRequest, base models.Hint) (models.Hint, error) {
 	if c == nil || !c.Available() {
 		return base, errors.New("未配置大模型 API Key")
@@ -526,7 +599,7 @@ func GenerateHintWithLLM(ctx context.Context, c *LLMClient, req HintRequest, bas
 		return base, err
 	}
 	result := base
-	result.Content = strings.TrimSpace(out.Content)
+	result.Content = normalizeHintContent(strings.TrimSpace(out.Content), req.Level, base.Socratic)
 	if note := missingEvidenceNote(req.Level, req.Diagnosis); note != "" && !strings.Contains(result.Content, "缺少") {
 		result.Content += "\n" + note
 	}
@@ -555,14 +628,14 @@ func hintClaimExists(req HintRequest, id string) bool {
 }
 
 // EnhanceHint 用大模型重写提示正文，事实、等级与针对的知识点仍由规则引擎确定。
-// 任何一项校验不通过都返回错误，调用方沿用规则模板文本，不会把不合规的输出发给学生。
+// 禁止越界概念与编造数字仍由程序校验（失败先修复重试），长度与问句格式由程序收敛。
 func (c *LLMClient) EnhanceHint(ctx context.Context, req HintRequest, base models.Hint) (models.Hint, error) {
 	out, err := ExecuteCapability(ctx, c, hintCapability, hintCapIn{Req: req, Base: base})
 	if err != nil {
 		return base, err
 	}
 	result := base
-	result.Content = out.Content
+	result.Content = normalizeHintContent(out.Content, req.Level, base.Socratic)
 	if out.Why != "" {
 		result.Why = truncate(out.Why, 180)
 	}
@@ -570,35 +643,31 @@ func (c *LLMClient) EnhanceHint(ctx context.Context, req HintRequest, base model
 	return result, nil
 }
 
-// hintAllowedNumbers 汇总提示里允许出现的数字：指标、诊断文本、学生原话与模板本身。
-func hintAllowedNumbers(req HintRequest) map[string]bool {
-	in := DiagnoseInput{Explanation: req.LatestAnswer}
+// hintAllowedNumbers 汇总提示里允许出现的数字：指标、诊断文本、学生原话、检索片段与规则模板本身。
+func hintAllowedNumbers(req HintRequest, baseContent string) map[string]bool {
+	in := DiagnoseInput{Explanation: req.LatestAnswer, Question: req.Diagnosis.MainIssue}
 	allowed := allowedNumbers(req.Diagnosis, in)
-	addTextNumbers := func(text string) {
-		for _, m := range numberPatternLLM.FindAllString(text, -1) {
-			addNumberVariants(allowed, m)
-		}
-	}
+	texts := []string{baseContent, req.Report, req.LatestAnswer, req.Diagnosis.NextStep, req.Diagnosis.Reasoning}
 	if req.Evidence != nil {
-		addTextNumbers(req.Evidence.Goal)
-		addTextNumbers(req.Evidence.CoreClaim)
-		addTextNumbers(req.Evidence.Method)
-		addTextNumbers(req.Evidence.Data)
-		for _, f := range req.Evidence.NumericFacts {
-			addTextNumbers(f)
-		}
+		texts = append(texts, EvidenceSummaryLines(*req.Evidence)...)
+		texts = append(texts, req.Evidence.Goal, req.Evidence.CoreClaim, req.Evidence.Method, req.Evidence.Data)
+		texts = append(texts, req.Evidence.NumericFacts...)
 		for _, kr := range req.Evidence.KeyResults {
-			addTextNumbers(kr.Label + " " + kr.Value + " " + kr.Quote)
+			texts = append(texts, kr.Label, kr.Value, kr.Quote)
 		}
 		for _, cl := range req.Evidence.Claims {
-			addTextNumbers(cl.Text + " " + cl.Quote)
+			texts = append(texts, cl.Text, cl.Quote)
 		}
 	}
-	if strings.TrimSpace(req.Report) != "" {
-		addTextNumbers(req.Report)
+	for _, cl := range append(append([]Claim{}, req.LatestClaims...), req.Diagnosis.Claims...) {
+		texts = append(texts, cl.Quote, cl.KnowledgePoint, cl.Judgment, cl.Reason, cl.Evidence, cl.NextQuestion)
+	}
+	for _, h := range req.Existing {
+		texts = append(texts, h.Content, h.Why)
 	}
 	if req.Metrics != nil {
 		add := func(v float64) {
+			addNumberVariants(allowed, fmt.Sprintf("%g", v))
 			for _, f := range []string{"%g", "%.0f", "%.1f", "%.2f", "%.3f"} {
 				allowed[fmt.Sprintf(f, v)] = true
 			}
@@ -617,29 +686,15 @@ func hintAllowedNumbers(req HintRequest) map[string]bool {
 			add(c.F1)
 		}
 	}
-	for _, m := range numberPatternLLM.FindAllString(req.LatestAnswer, -1) {
-		allowed[m] = true
-	}
-	for _, h := range req.Existing {
-		for _, m := range numberPatternLLM.FindAllString(h.Content, -1) {
-			allowed[m] = true
-		}
-	}
+	addTextNumberVariants(allowed, texts...)
 	return allowed
 }
 
-// extractJSONObject 容忍模型把 JSON 包在 ```json 代码块里。
+// extractJSONObject 容忍模型把 JSON 包在 ```json 代码块里或前后带说明文字。
 func extractJSONObject(raw string) string {
-	s := strings.TrimSpace(raw)
-	s = strings.TrimPrefix(s, "```json")
-	s = strings.TrimPrefix(s, "```")
-	s = strings.TrimSuffix(s, "```")
-	s = strings.TrimSpace(s)
-	if i := strings.Index(s, "{"); i > 0 {
-		s = s[i:]
+	candidates := jsonObjectCandidates(raw)
+	if len(candidates) > 0 {
+		return candidates[0]
 	}
-	if j := strings.LastIndex(s, "}"); j >= 0 && j < len(s)-1 {
-		s = s[:j+1]
-	}
-	return s
+	return strings.TrimSpace(raw)
 }

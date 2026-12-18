@@ -123,12 +123,12 @@ type chatMessage struct {
 }
 
 type chatRequest struct {
-	Model         string              `json:"model"`
-	Messages      []chatMessage       `json:"messages"`
-	Temperature   float64             `json:"temperature"`
-	MaxTokens     int                 `json:"max_tokens,omitempty"`
-	Stream        bool                `json:"stream,omitempty"`
-	StreamOptions *chatStreamOptions  `json:"stream_options,omitempty"`
+	Model         string             `json:"model"`
+	Messages      []chatMessage      `json:"messages"`
+	Temperature   float64            `json:"temperature"`
+	MaxTokens     int                `json:"max_tokens,omitempty"`
+	Stream        bool               `json:"stream,omitempty"`
+	StreamOptions *chatStreamOptions `json:"stream_options,omitempty"`
 }
 
 type chatStreamOptions struct {
@@ -437,12 +437,12 @@ var diagnosisCapability = CapabilitySpec[diagnosisCapIn, diagnosisCapOut]{
 		return payload, err
 	},
 	Validate: func(in diagnosisCapIn, out diagnosisCapOut) error {
-		if len([]rune(out.MainIssue)) < 6 || len([]rune(out.Reasoning)) < 10 || len([]rune(out.NextStep)) < 6 {
-			return errors.New("大模型返回内容结构不完整，已回退规则模板")
+		if strings.TrimSpace(out.MainIssue) == "" && strings.TrimSpace(out.Reasoning) == "" && strings.TrimSpace(out.NextStep) == "" {
+			return errors.New("大模型返回内容结构不完整，缺少主要问题、理由与下一步建议")
 		}
 		allowed := allowedNumbers(in.Diag, in.In)
 		if bad, _ := ungroundedNumber(out.MainIssue+" "+out.Reasoning+" "+out.NextStep, allowed); bad != "" {
-			return fmt.Errorf("大模型输出引入了未提供的数值「%s」，已回退规则模板", bad)
+			return fmt.Errorf("大模型输出引入了未提供的数值「%s」", bad)
 		}
 		return nil
 	},
@@ -474,9 +474,16 @@ func (c *LLMClient) EnhanceDiagnosis(ctx context.Context, diag Diagnosis, in Dia
 		return diag, err
 	}
 	enhanced := diag
-	enhanced.MainIssue = out.MainIssue
-	enhanced.Reasoning = out.Reasoning
-	enhanced.NextStep = out.NextStep
+	// 缺少的字段用规则基线补齐，不因个别字段缺失整条回退。
+	if v := strings.TrimSpace(out.MainIssue); v != "" {
+		enhanced.MainIssue = v
+	}
+	if v := strings.TrimSpace(out.Reasoning); v != "" {
+		enhanced.Reasoning = v
+	}
+	if v := strings.TrimSpace(out.NextStep); v != "" {
+		enhanced.NextStep = v
+	}
 	enhanced.LLMUsed = true
 	enhanced.Source = "llm"
 	enhanced.LLMNote = "自然语言表达由大模型组织，指标数值与诊断类别仍来自规则引擎与程序计算。"
@@ -498,11 +505,11 @@ var summaryCapability = CapabilitySpec[summaryCapIn, string]{
 		return strings.TrimSpace(raw), nil
 	},
 	Validate: func(in summaryCapIn, out string) error {
-		if len([]rune(out)) < 30 {
-			return errors.New("大模型返回内容过短，保留规则版本")
+		if strings.TrimSpace(out) == "" {
+			return errors.New("大模型返回了空摘要，保留规则版本")
 		}
 		if bad, _ := ungroundedNumber(out, allowedNumbersFromSummary(in.Summary)); bad != "" {
-			return fmt.Errorf("大模型输出引入了未提供的数值「%s」，保留规则版本", bad)
+			return fmt.Errorf("大模型输出引入了未提供的数值「%s」", bad)
 		}
 		return nil
 	},
@@ -520,10 +527,19 @@ func (c *LLMClient) EnhanceSummary(ctx context.Context, summary Summary, session
 // numberPatternLLM 与证据抽取共用数字正则，千分位写法按一个数值整体匹配。
 var numberPatternLLM = numberInText
 
+// addTextNumberVariants 把文本中出现的全部数字及其等价写法加入允许集合。
+func addTextNumberVariants(set map[string]bool, texts ...string) {
+	for _, text := range texts {
+		for _, m := range numberPatternLLM.FindAllString(text, -1) {
+			addNumberVariants(set, m)
+		}
+	}
+}
+
 func allowedNumbers(diag Diagnosis, in DiagnoseInput) map[string]bool {
 	set := map[string]bool{}
 	add := func(v float64) {
-		set[strconv.FormatFloat(v, 'f', -1, 64)] = true
+		addNumberVariants(set, strconv.FormatFloat(v, 'f', -1, 64))
 		set[fmt.Sprintf("%.0f", v)] = true
 		set[fmt.Sprintf("%.1f", v)] = true
 		set[fmt.Sprintf("%.2f", v)] = true
@@ -546,25 +562,47 @@ func allowedNumbers(diag Diagnosis, in DiagnoseInput) map[string]bool {
 		}
 	}
 	// 学生自己提交的所有文本都算“已提供的数值”：模型只是复述它们不算编造。
-	for _, s := range []string{
+	setTexts := []string{
 		in.ExperimentTitle, in.ExperimentGoal, in.DatasetDescription, in.ModelName,
 		in.CodeSnippet, in.ExecutionLog, in.MetricsText, in.Explanation, in.Question,
-		strings.Join(diag.Evidence, " "), diag.MainIssue, diag.Reasoning, diag.NextStep,
-	} {
-		for _, m := range numberPatternLLM.FindAllString(s, -1) {
-			set[m] = true
+		diag.MainIssue, diag.Reasoning, diag.NextStep, diag.TeacherReason,
+		diag.Contradiction.Claim, diag.Contradiction.Detail,
+	}
+	setTexts = append(setTexts, diag.Evidence...)
+	setTexts = append(setTexts, diag.MatrixFacts...)
+	for _, c := range diag.Claims {
+		setTexts = append(setTexts, c.Quote, c.KnowledgePoint, c.Judgment, c.Reason, c.Evidence, c.EvidenceBoundary, c.NextQuestion)
+	}
+	for _, k := range diag.Knowledge {
+		setTexts = append(setTexts, k.Name, k.Note)
+	}
+	for _, n := range diag.EvidenceNeeds {
+		setTexts = append(setTexts, n.Name, n.Impact)
+	}
+	for _, a := range diag.MatchedArchetypes {
+		setTexts = append(setTexts, a.Name, a.KnowledgePoint)
+	}
+	if in.Evidence != nil {
+		setTexts = append(setTexts, in.Evidence.Goal, in.Evidence.CoreClaim, in.Evidence.Method, in.Evidence.Data)
+		setTexts = append(setTexts, in.Evidence.NumericFacts...)
+		for _, kr := range in.Evidence.KeyResults {
+			setTexts = append(setTexts, kr.Label, kr.Value, kr.Quote)
+		}
+		for _, cl := range in.Evidence.Claims {
+			setTexts = append(setTexts, cl.Text, cl.Quote)
 		}
 	}
+	addTextNumberVariants(set, setTexts...)
 	return set
 }
 
 func allowedNumbersFromSummary(s Summary) map[string]bool {
 	set := map[string]bool{}
-	for _, part := range []string{s.InitialExplanation, s.MainIssue, s.DiagnosisReasoning, s.TeacherSummary, strings.Join(s.KeyEvidence, " "), strings.Join(s.IssueEvidence, " ")} {
-		for _, m := range numberPatternLLM.FindAllString(part, -1) {
-			set[m] = true
-		}
+	// 教师摘要基于整份结构化记录改写，记录里出现过的数字都允许引用。
+	if raw, err := json.Marshal(s); err == nil {
+		addTextNumberVariants(set, string(raw))
 	}
+	addTextNumberVariants(set, s.TeacherSummary, s.InitialExplanation, s.MainIssue, s.DiagnosisReasoning)
 	return set
 }
 
@@ -606,16 +644,83 @@ func ungroundedNumber(text string, allowed map[string]bool) (string, string) {
 	return "", ""
 }
 
+// jsonObjectCandidates 按括号配平提取模型输出中的 JSON 对象候选，
+// 容忍代码块围栏、前后说明文字以及说明文字里出现的多余大括号。
+func jsonObjectCandidates(raw string) []string {
+	s := strings.TrimSpace(strings.TrimPrefix(raw, "\ufeff"))
+	out := []string{}
+	for i := 0; i < len(s); i++ {
+		if s[i] != '{' {
+			continue
+		}
+		if obj, ok := balancedJSONObject(s[i:]); ok {
+			out = append(out, obj)
+			i += len(obj) - 1
+		}
+	}
+	if len(out) == 0 {
+		if start := strings.Index(s, "{"); start >= 0 {
+			if end := strings.LastIndex(s, "}"); end > start {
+				out = append(out, s[start:end+1])
+			}
+		}
+	}
+	return out
+}
+
+// balancedJSONObject 从第一个字符（必须是 '{'）开始找到与之配平的右括号。
+func balancedJSONObject(s string) (string, bool) {
+	if len(s) == 0 || s[0] != '{' {
+		return "", false
+	}
+	depth := 0
+	inString := false
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inString {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if c == '\\' {
+				escaped = true
+				continue
+			}
+			if c == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inString = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return s[:i+1], true
+			}
+		}
+	}
+	return "", false
+}
+
 func unmarshalJSONBlock(raw string, target any) error {
-	start := strings.Index(raw, "{")
-	end := strings.LastIndex(raw, "}")
-	if start < 0 || end <= start {
+	candidates := jsonObjectCandidates(raw)
+	if len(candidates) == 0 {
 		return errors.New("大模型未返回 JSON 结构")
 	}
-	if err := json.Unmarshal([]byte(raw[start:end+1]), target); err != nil {
-		return fmt.Errorf("大模型返回的 JSON 无法解析：%w", err)
+	var lastErr error
+	for _, candidate := range candidates {
+		if err := json.Unmarshal([]byte(candidate), target); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
 	}
-	return nil
+	return fmt.Errorf("大模型返回的 JSON 无法解析：%w", lastErr)
 }
 
 func firstNonEmpty(values ...string) string {
@@ -788,6 +893,7 @@ func askAllowedNumbers(req AskRequest) map[string]bool {
 	})
 	if req.Metrics != nil {
 		add := func(v float64) {
+			addNumberVariants(allowed, strconv.FormatFloat(v, 'f', -1, 64))
 			for _, f := range []string{"%.0f", "%.1f", "%.2f", "%.3f"} {
 				allowed[fmt.Sprintf(f, v)] = true
 			}
@@ -806,26 +912,21 @@ func askAllowedNumbers(req AskRequest) map[string]bool {
 			add(cl.F1)
 		}
 	}
+	// 报告原文、证据卡、历史提示与修正里出现过的数字都属于已提供材料。
+	texts := []string{req.Report, req.StudentQ, req.Question, latest}
 	for _, h := range req.Hints {
-		for _, m := range numberPatternLLM.FindAllString(h.Content, -1) {
-			allowed[m] = true
-		}
+		texts = append(texts, h.Content, h.Why)
 	}
-	// 报告原文与证据卡里的数字同样属于已提供材料，允许模型引用；写法不同（0.95 与 95）按同一数值放行。
-	for _, m := range numberPatternLLM.FindAllString(req.Report, -1) {
-		addNumberVariants(allowed, m)
+	for _, r := range req.Revisions {
+		texts = append(texts, r.Content, r.Feedback)
+		texts = append(texts, r.Points...)
+		texts = append(texts, r.AddressedKeywords...)
+		texts = append(texts, r.MissingKeywords...)
 	}
 	if req.Evidence != nil {
-		for _, line := range EvidenceSummaryLines(*req.Evidence) {
-			for _, m := range numberPatternLLM.FindAllString(line, -1) {
-				addNumberVariants(allowed, m)
-			}
-		}
-		for _, f := range req.Evidence.NumericFacts {
-			for _, m := range numberPatternLLM.FindAllString(f, -1) {
-				addNumberVariants(allowed, m)
-			}
-		}
+		texts = append(texts, EvidenceSummaryLines(*req.Evidence)...)
+		texts = append(texts, req.Evidence.NumericFacts...)
 	}
+	addTextNumberVariants(allowed, texts...)
 	return allowed
 }

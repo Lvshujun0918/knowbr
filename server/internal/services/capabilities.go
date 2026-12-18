@@ -149,14 +149,30 @@ type CapabilitySpec[In any, Out any] struct {
 	// 结构化 JSON 能力保持非流式，避免把未校验的 JSON 原文或未通过校验的字段推到界面。
 	Stream    bool
 	SessionID func(In) string
-	BuildVars     func(In) map[string]any
-	Parse         func(raw string) (Out, error)
-	Validate      func(In, Out) error
+	BuildVars func(In) map[string]any
+	Parse     func(raw string) (Out, error)
+	Validate  func(In, Out) error
+}
+
+// llmRepairRetries 是解析或校验失败后自动让模型修正重试的次数；测试可调小或置零。
+var llmRepairRetries = 1
+
+// buildCapabilityRepairPrompt 把上一次输出与校验错误附在原始提示后，要求模型只修正格式/内容问题。
+func buildCapabilityRepairPrompt(originalUser, lastRaw string, lastErr error) string {
+	var b strings.Builder
+	b.WriteString(originalUser)
+	b.WriteString("\n\n【上一次输出】\n")
+	b.WriteString(truncate(lastRaw, 4000))
+	b.WriteString("\n\n【未通过校验】\n")
+	b.WriteString(lastErr.Error())
+	b.WriteString("\n\n请修正上述问题并重新输出完整结果；只输出要求的格式，不要附加解释或代码块标记。")
+	return b.String()
 }
 
 // ExecuteCapability 执行一次能力调用：检查可用性、渲染提示、记录用量元数据、调用模型并做解析与校验。
-// 失败由调用方决定回退到模板文本还是规则决策，能力层不伪造成功结果。
-// 成功与失败都会发出 CapabilityEvent，供观测层统计真实模型参与度与回退。
+// 解析或校验失败时会在同一超时预算内自动让模型按错误修正重试；传输失败不重试。
+// 最终失败由调用方决定回退到模板文本还是规则决策，能力层不伪造成功结果。
+// 每次执行（含修复重试）只发出一颗 CapabilityEvent，供观测层统计真实模型参与度与回退。
 func ExecuteCapability[In any, Out any](ctx context.Context, c *LLMClient, spec CapabilitySpec[In, Out], in In) (out Out, err error) {
 	started := time.Now()
 	collector := UsageCollectorFromContext(ctx)
@@ -201,28 +217,54 @@ func ExecuteCapability[In any, Out any](ctx context.Context, c *LLMClient, spec 
 		return out, err
 	}
 	ctx = withCallMeta(ctx, spec.Name, spec.PromptID, spec.PromptVersion)
-	if spec.Stream {
-		if handler := deltaHandlerFromContext(ctx); handler != nil {
-			ctx = withDeltaEmitter(ctx, func(text string) {
-				handler(spec.Name, text)
-			})
+	streamHandler := deltaHandlerFromContext(ctx)
+	attempts := 1 + llmRepairRetries
+	if attempts < 1 {
+		attempts = 1
+	}
+	lastRaw := ""
+	lastErr := error(nil)
+	for attempt := 0; attempt < attempts; attempt++ {
+		callPrompt := user
+		if attempt > 0 {
+			callPrompt = buildCapabilityRepairPrompt(user, lastRaw, lastErr)
 		}
-	}
-	raw, err := c.Chat(ctx, system, user, sessionID)
-	if err != nil {
-		return out, err
-	}
-	out, err = spec.Parse(raw)
-	if err != nil {
-		return out, err
-	}
-	if spec.Validate != nil {
-		if err := spec.Validate(in, out); err != nil {
+		callCtx := ctx
+		if spec.Stream {
+			if attempt == 0 && streamHandler != nil {
+				callCtx = withDeltaEmitter(ctx, func(text string) {
+					streamHandler(spec.Name, text)
+				})
+			} else {
+				// 修复重试不再重复推送流式增量，等最终结果替换界面预览。
+				callCtx = withDeltaEmitter(ctx, nil)
+			}
+		}
+		raw, chatErr := c.Chat(callCtx, system, callPrompt, sessionID)
+		if chatErr != nil {
 			var zero Out
-			return zero, err
+			return zero, chatErr
 		}
+		lastRaw = raw
+		parsed, parseErr := spec.Parse(raw)
+		if parseErr == nil && spec.Validate != nil {
+			parseErr = spec.Validate(in, parsed)
+		}
+		if parseErr == nil {
+			return parsed, nil
+		}
+		lastErr = parseErr
+		if attempt+1 < attempts && ctx.Err() == nil {
+			continue
+		}
+		var zero Out
+		return zero, lastErr
 	}
-	return out, nil
+	var zero Out
+	if lastErr == nil {
+		lastErr = errors.New("大模型未返回可用结果")
+	}
+	return zero, lastErr
 }
 
 func init() {

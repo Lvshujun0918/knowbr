@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -617,18 +618,50 @@ type decisionOutput struct {
 	Reason string `json:"reason"`
 }
 
+// normalizeAgentAction 把动作代码、中文标签或带连字符的变体归一为注册表里的动作代码。
+func normalizeAgentAction(raw string) string {
+	val := strings.TrimSpace(raw)
+	low := strings.ToLower(val)
+	low = strings.NewReplacer("-", "_", " ", "_").Replace(low)
+	switch low {
+	case AgentAskEvidence, AgentGiveHint, AgentVerifyRevision, AgentAdvanceTransfer, AgentEscalate, AgentComplete:
+		return low
+	}
+	for _, spec := range AllActionSpecs() {
+		if strings.EqualFold(val, spec.Code) || strings.EqualFold(val, spec.Label) || strings.EqualFold(val, spec.Title) {
+			return spec.Code
+		}
+	}
+	switch {
+	case strings.Contains(val, "提示") || strings.Contains(low, "hint"):
+		return AgentGiveHint
+	case strings.Contains(val, "修正") || strings.Contains(low, "revision") || strings.Contains(low, "verify"):
+		return AgentVerifyRevision
+	case strings.Contains(val, "迁移") || strings.Contains(low, "transfer"):
+		return AgentAdvanceTransfer
+	case strings.Contains(val, "教师") || strings.Contains(low, "escalate"):
+		return AgentEscalate
+	case strings.Contains(val, "完成") || strings.Contains(low, "complete"):
+		return AgentComplete
+	case strings.Contains(val, "证据") || strings.Contains(low, "evidence"):
+		return AgentAskEvidence
+	}
+	return val
+}
+
 func parseDecisionOutput(raw string) (decisionOutput, error) {
 	var parsed decisionOutput
-	if err := json.Unmarshal([]byte(extractJSONObject(raw)), &parsed); err != nil {
+	if err := unmarshalJSONBlock(raw, &parsed); err != nil {
 		return decisionOutput{}, fmt.Errorf("决策不是有效 JSON：%w", err)
 	}
 	return decisionOutput{
-		Action: strings.TrimSpace(parsed.Action),
+		Action: normalizeAgentAction(parsed.Action),
 		Reason: strings.TrimSpace(parsed.Reason),
 	}, nil
 }
 
-// validateDecisionOutput 是单轮与 ReAct 共用的决策校验：动作在允许集合内、理由非空、数字有据。
+// validateDecisionOutput 是单轮与 ReAct 共用的决策校验：动作必须在允许集合内，数字须有据。
+// 理由缺失属于格式性偏差，由 decisionStepFromOutput 沿用规则基线理由，不触发回退。
 func validateDecisionOutput(in AgentInput, candidates []string, out decisionOutput) error {
 	allowed := false
 	for _, candidate := range candidates {
@@ -640,17 +673,22 @@ func validateDecisionOutput(in AgentInput, candidates []string, out decisionOutp
 	if !allowed {
 		return fmt.Errorf("模型选择了不在允许集合里的动作「%s」", out.Action)
 	}
-	if out.Reason == "" {
-		return errors.New("模型没有给出决策理由")
-	}
-	if bad, _ := ungroundedNumber(out.Reason, agentAllowedNumbers(in)); bad != "" {
-		return fmt.Errorf("决策理由引入了未提供的数值「%s」", bad)
+	if strings.TrimSpace(out.Reason) != "" {
+		if bad, _ := ungroundedNumber(out.Reason, agentAllowedNumbers(in)); bad != "" {
+			return fmt.Errorf("决策理由引入了未提供的数值「%s」", bad)
+		}
 	}
 	return nil
 }
 
 func decisionStepFromOutput(out decisionOutput, in AgentInput, base AgentStep, engine string, duration time.Duration) AgentStep {
-	reason := out.Reason
+	reason := strings.TrimSpace(out.Reason)
+	if reason == "" {
+		reason = strings.TrimSpace(base.Reason)
+	}
+	if reason == "" {
+		reason = "模型在允许的动作集合内选择了当前步骤。"
+	}
 	if utf8.RuneCountInString(reason) > agentReasonMaxRunes {
 		reason = truncate(reason, agentReasonMaxRunes-1)
 	}
@@ -812,20 +850,33 @@ func ValidateDecision(in AgentInput, base AgentStep, step AgentStep) error {
 	return nil
 }
 
-// agentAllowedNumbers 汇总决策理由里允许出现的数字：诊断文本、学生回答与记忆里的数字。
+// agentAllowedNumbers 汇总决策理由里允许出现的数字：诊断文本、学生回答、提示/修正记录与工具事实。
 func agentAllowedNumbers(in AgentInput) map[string]bool {
 	latest := ""
 	if len(in.Revisions) > 0 {
 		latest = in.Revisions[len(in.Revisions)-1].Content
 	}
 	allowed := allowedNumbers(in.Diagnosis, DiagnoseInput{Explanation: latest})
+	texts := []string{buildSingleShotFacts(in, nil)}
+	for _, h := range in.Hints {
+		texts = append(texts, h.Content, h.Why)
+	}
 	for _, r := range in.Revisions {
-		for _, m := range numberPatternLLM.FindAllString(r.Content, -1) {
-			allowed[m] = true
-		}
+		texts = append(texts, r.Content, r.Feedback)
+		texts = append(texts, r.Points...)
+		texts = append(texts, r.AddressedKeywords...)
+		texts = append(texts, r.MissingKeywords...)
+	}
+	for _, s := range in.History {
+		texts = append(texts, s.ExperimentTitle, s.MainIssue)
+	}
+	addTextNumberVariants(allowed, texts...)
+	for _, n := range []int{len(in.Hints), len(in.Revisions), in.HintState.NoProgressRounds, len(in.History), len(in.Diagnosis.Claims)} {
+		allowed[strconv.Itoa(n)] = true
 	}
 	if in.Metrics != nil {
 		for _, v := range []float64{in.Metrics.Total, in.Metrics.Correct, in.Metrics.Accuracy, in.Metrics.MacroF1} {
+			addNumberVariants(allowed, fmt.Sprintf("%g", v))
 			allowed[fmt.Sprintf("%.0f", v)] = true
 			allowed[fmt.Sprintf("%.3f", v)] = true
 		}

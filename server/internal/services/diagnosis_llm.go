@@ -57,35 +57,19 @@ var diagnosisAnalyzeCapability = CapabilitySpec[diagnosisAnalyzeIn, diagnosisAna
 		if err := unmarshalJSONBlock(raw, &out); err != nil {
 			return diagnosisAnalyzeOut{}, fmt.Errorf("诊断核对结果不是有效 JSON：%w", err)
 		}
+		for i := range out.Claims {
+			out.Claims[i].Status = normalizeClaimStatus(out.Claims[i].Status)
+		}
 		return out, nil
 	},
 	Validate: func(in diagnosisAnalyzeIn, out diagnosisAnalyzeOut) error {
-		if strings.TrimSpace(out.MainIssue) == "" || strings.TrimSpace(out.Reasoning) == "" || strings.TrimSpace(out.NextStep) == "" {
-			return errors.New("诊断缺少主要问题、理由或下一步建议")
-		}
-		if len(out.Claims) == 0 {
-			return errors.New("诊断没有给出逐条学生主张核对")
+		if strings.TrimSpace(out.MainIssue) == "" && strings.TrimSpace(out.Reasoning) == "" && strings.TrimSpace(out.NextStep) == "" {
+			return errors.New("诊断缺少主要问题、理由与下一步建议")
 		}
 		allowed := diagnosisAllowedNumbers(in.Base, in.Input)
 		for _, text := range []string{out.MainIssue, out.Reasoning, out.NextStep, out.TeacherReason} {
 			if bad, _ := ungroundedNumber(text, allowed); bad != "" {
 				return fmt.Errorf("诊断输出引入了未提供的数值「%s」", bad)
-			}
-		}
-		for _, cl := range out.Claims {
-			if !validClaimStatus(strings.TrimSpace(cl.Status)) {
-				return fmt.Errorf("主张状态不在枚举内：%s", cl.Status)
-			}
-			if strings.TrimSpace(cl.Quote) == "" || strings.TrimSpace(cl.Judgment) == "" || strings.TrimSpace(cl.KnowledgePoint) == "" {
-				return errors.New("逐条主张缺少原话、知识点或判断")
-			}
-			if !quoteInSource(cl.Quote, in.Input.Explanation) && !quoteInSource(cl.Quote, in.Input.Question) {
-				return fmt.Errorf("主张原话「%s」不在学生解释中", truncate(cl.Quote, 30))
-			}
-			for _, text := range []string{cl.Judgment, cl.Reason, cl.Evidence, cl.EvidenceBoundary, cl.NextQuestion} {
-				if bad, _ := ungroundedNumber(text, allowed); bad != "" {
-					return fmt.Errorf("主张判断引入了未提供的数值「%s」", bad)
-				}
 			}
 		}
 		return nil
@@ -98,6 +82,88 @@ func validClaimStatus(status string) bool {
 		return true
 	}
 	return false
+}
+
+// normalizeClaimStatus 把模型常见的中英文近义写法归一为枚举值，避免因枚举拼写差异整条回退。
+func normalizeClaimStatus(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.NewReplacer("-", "_", " ", "_").Replace(s)
+	switch s {
+	case ClaimMastered, "master", "掌握", "已掌握", "完全掌握", "正确":
+		return ClaimMastered
+	case ClaimPartial, "partly", "部分", "部分掌握", "基本掌握":
+		return ClaimPartial
+	case ClaimError, "wrong", "incorrect", "错误", "误解", "错误理解":
+		return ClaimError
+	case ClaimInsufficient, "insufficient", "证据不足", "依据不足", "缺少证据":
+		return ClaimInsufficient
+	case ClaimNotMentioned, "未提及", "没有提到", "未提到":
+		return ClaimNotMentioned
+	case ClaimNotApplicable, "不适用", "无关":
+		return ClaimNotApplicable
+	}
+	switch {
+	case strings.Contains(s, "master") || strings.Contains(raw, "掌握"):
+		return ClaimMastered
+	case strings.Contains(s, "partial") || strings.Contains(raw, "部分"):
+		return ClaimPartial
+	case strings.Contains(s, "error") || strings.Contains(s, "wrong") || strings.Contains(raw, "错误"):
+		return ClaimError
+	case strings.Contains(s, "insufficient") || strings.Contains(raw, "证据不足"):
+		return ClaimInsufficient
+	case strings.Contains(s, "not_mentioned") || strings.Contains(raw, "未提及"):
+		return ClaimNotMentioned
+	case strings.Contains(s, "not_applicable") || strings.Contains(raw, "不适用"):
+		return ClaimNotApplicable
+	}
+	return ""
+}
+
+// quoteMatchesSource 容错匹配学生原话：允许标点/空白差异、省略号分段与轻微改写（最长公共子串覆盖 60% 以上）。
+func quoteMatchesSource(quote, source string) bool {
+	if quoteInSource(quote, source) {
+		return true
+	}
+	if strings.Contains(quote, "…") || strings.Contains(quote, "...") {
+		parts := strings.Split(strings.ReplaceAll(quote, "...", "…"), "…")
+		all := true
+		matched := false
+		srcNorm := normalizeForMatch(source)
+		for _, p := range parts {
+			np := normalizeForMatch(p)
+			if len([]rune(np)) < 4 {
+				continue
+			}
+			matched = true
+			if !strings.Contains(srcNorm, np) {
+				all = false
+				break
+			}
+		}
+		if matched && all {
+			return true
+		}
+	}
+	q := []rune(normalizeForMatch(quote))
+	s := []rune(normalizeForMatch(source))
+	if len(q) < 4 || len(s) == 0 {
+		return false
+	}
+	best := 0
+	prev := make([]int, len(s)+1)
+	for i := 1; i <= len(q); i++ {
+		cur := make([]int, len(s)+1)
+		for j := 1; j <= len(s); j++ {
+			if q[i-1] == s[j-1] {
+				cur[j] = prev[j-1] + 1
+				if cur[j] > best {
+					best = cur[j]
+				}
+			}
+		}
+		prev = cur
+	}
+	return float64(best) >= 0.6*float64(len(q))
 }
 
 func diagnosisCategoryOptions() string {
@@ -141,11 +207,7 @@ func diagnosisAllowedNumbers(base Diagnosis, in DiagnoseInput) map[string]bool {
 			texts = append(texts, cl.Text, cl.Quote)
 		}
 	}
-	for _, text := range texts {
-		for _, n := range numberPatternLLM.FindAllString(text, -1) {
-			allowed[n] = true
-		}
-	}
+	addTextNumberVariants(allowed, texts...)
 	return allowed
 }
 
@@ -182,15 +244,39 @@ func AnalyzeDiagnosisWithLLM(ctx context.Context, c *LLMClient, base Diagnosis, 
 		return base, err
 	}
 	diag := base
-	diag.MainIssue = truncate(strings.TrimSpace(out.MainIssue), 240)
-	diag.Reasoning = strings.TrimSpace(out.Reasoning)
-	diag.NextStep = strings.TrimSpace(out.NextStep)
+	// 缺失的单个字段沿用规则基线，其余模型内容照常采用。
+	if v := truncate(strings.TrimSpace(out.MainIssue), 240); v != "" {
+		diag.MainIssue = v
+	}
+	if v := strings.TrimSpace(out.Reasoning); v != "" {
+		diag.Reasoning = v
+	}
+	if v := strings.TrimSpace(out.NextStep); v != "" {
+		diag.NextStep = v
+	}
 
+	allowed := diagnosisAllowedNumbers(base, in)
 	claims := make([]Claim, 0, len(out.Claims))
+	droppedClaims := 0
 	for i, cl := range out.Claims {
-		status := strings.TrimSpace(cl.Status)
+		status := normalizeClaimStatus(cl.Status)
 		quote := strings.TrimSpace(cl.Quote)
 		if !validClaimStatus(status) || quote == "" || strings.TrimSpace(cl.Judgment) == "" {
+			droppedClaims++
+			continue
+		}
+		if !quoteMatchesSource(quote, in.Explanation) && !quoteMatchesSource(quote, in.Question) {
+			droppedClaims++
+			continue
+		}
+		for _, text := range []string{cl.Judgment, cl.Reason, cl.Evidence, cl.EvidenceBoundary, cl.NextQuestion} {
+			if bad, _ := ungroundedNumber(text, allowed); bad != "" {
+				droppedClaims++
+				status = ""
+				break
+			}
+		}
+		if status == "" {
 			continue
 		}
 		claim := Claim{
@@ -218,13 +304,22 @@ func AnalyzeDiagnosisWithLLM(ctx context.Context, c *LLMClient, base Diagnosis, 
 		}
 		claims = append(claims, claim)
 	}
-	if len(claims) == 0 {
-		return base, errors.New("模型给出的主张核对均未通过校验")
+	claimsFromLLM := len(claims) > 0
+	if claimsFromLLM {
+		diag.Claims = claims
+		diag.PrimaryClaimID = primaryClaimID(claims)
+		diag.Knowledge = BuildKnowledge(base.TaskType, claims)
+		diag.MasteryStatus = judgeMasteryFromClaims(claims)
+	} else {
+		// 逐条主张全部不合法时沿用规则基线主张与知识点，保留模型给出的主要问题与建议，不整条回退。
+		diag.Claims = base.Claims
+		diag.PrimaryClaimID = base.PrimaryClaimID
+		diag.Knowledge = base.Knowledge
+		diag.MasteryStatus = base.MasteryStatus
+		if droppedClaims > 0 {
+			diag.LLMNote = "模型给出的逐条主张未通过校验，主张与知识点沿用规则基线；"
+		}
 	}
-	diag.Claims = claims
-	diag.PrimaryClaimID = primaryClaimID(claims)
-	diag.Knowledge = BuildKnowledge(base.TaskType, claims)
-	diag.MasteryStatus = judgeMasteryFromClaims(claims)
 	if base.Contradiction.Detected {
 		diag.MasteryStatus = MasteryNotShown
 	}
@@ -261,6 +356,12 @@ func AnalyzeDiagnosisWithLLM(ctx context.Context, c *LLMClient, base Diagnosis, 
 	}
 	diag.LLMUsed = true
 	diag.Source = "llm"
-	diag.LLMNote = "主要问题、逐条主张、类别与下一步由大模型基于报告证据锚点核对；任务类型、完整性检查与程序指标仍来自规则与程序计算。"
+	if claimsFromLLM {
+		diag.LLMNote = "主要问题、逐条主张、类别与下一步由大模型基于报告证据锚点核对；任务类型、完整性检查与程序指标仍来自规则与程序计算。"
+	} else if diag.LLMNote == "" {
+		diag.LLMNote = "主要问题、类别与下一步由大模型核对；逐条主张沿用规则基线；任务类型、完整性检查与程序指标仍来自规则与程序计算。"
+	} else {
+		diag.LLMNote += "任务类型、完整性检查与程序指标仍来自规则与程序计算。"
+	}
 	return diag, nil
 }

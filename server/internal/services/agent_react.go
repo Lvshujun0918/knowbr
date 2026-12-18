@@ -170,6 +170,16 @@ func (c *LLMClient) DecideWithReActOptions(ctx context.Context, in AgentInput, b
 		return base, fmt.Errorf("ReAct 代理执行失败：%w", err)
 	}
 	step, err := applyLLMDecisionText(out.Content, in, base, candidates, AgentEngineReAct, time.Since(started))
+	if err != nil && llmRepairRetries > 0 && ctx.Err() == nil {
+		// ReAct 最终 JSON 不合格时用一次轻量修复请求纠正，仍失败才交给上层引擎链。
+		repairPrompt := buildCapabilityRepairPrompt(userPrompt, out.Content, err)
+		if raw, chatErr := c.Chat(ctx, systemPrompt, repairPrompt, in.SessionID); chatErr == nil {
+			if repaired, repairErr := applyLLMDecisionText(raw, in, base, candidates, AgentEngineReAct, time.Since(started)); repairErr == nil {
+				step = repaired
+				err = nil
+			}
+		}
+	}
 	if err != nil {
 		return base, err
 	}

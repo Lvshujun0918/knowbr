@@ -199,17 +199,29 @@ func TestAnalyzeDiagnosisWithLLMUsesEvidenceAndClaims(t *testing.T) {
 	}
 }
 
-func TestAnalyzeDiagnosisWithLLMRejectsBadClaimsAndNumbers(t *testing.T) {
+func TestAnalyzeDiagnosisWithLLMRejectsFabricatedNumbers(t *testing.T) {
+	in := demoInput(t)
+	base := Diagnose(in)
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, chatJSON(t, map[string]any{
+			"mainIssue": "准确率 77% 忽略了少数类。", "reasoning": "理由。", "nextStep": "下一步。",
+			"claims": []map[string]any{{"quote": "我的模型准确率达到 90%", "knowledgePoint": "指标", "status": "partial", "judgment": "判断"}},
+		}))
+	})
+	defer srv.Close()
+	if _, err := AnalyzeDiagnosisWithLLM(context.Background(), client, base, in); err == nil {
+		t.Fatal("主要问题里编造数字应被拒绝")
+	}
+}
+
+// 引用不精确或状态写法不规范属于局部问题：丢弃该条主张并沿用规则基线，不整条回退。
+func TestAnalyzeDiagnosisWithLLMSalvagesInvalidClaims(t *testing.T) {
 	in := demoInput(t)
 	base := Diagnose(in)
 	cases := []struct {
 		name string
 		out  map[string]any
 	}{
-		{"编造数字", map[string]any{
-			"mainIssue": "准确率 77% 忽略了少数类。", "reasoning": "理由。", "nextStep": "下一步。",
-			"claims": []map[string]any{{"quote": "我的模型准确率达到 90%", "knowledgePoint": "指标", "status": "partial", "judgment": "判断"}},
-		}},
 		{"引用不在原话", map[string]any{
 			"mainIssue": "问题。", "reasoning": "理由。", "nextStep": "下一步。",
 			"claims": []map[string]any{{"quote": "学生没说过这句话", "knowledgePoint": "指标", "status": "partial", "judgment": "判断"}},
@@ -225,10 +237,63 @@ func TestAnalyzeDiagnosisWithLLMRejectsBadClaimsAndNumbers(t *testing.T) {
 				fmt.Fprint(w, chatJSON(t, tc.out))
 			})
 			defer srv.Close()
-			if _, err := AnalyzeDiagnosisWithLLM(context.Background(), client, base, in); err == nil {
-				t.Fatal("不合规诊断应返回错误以便回退规则")
+			diag, err := AnalyzeDiagnosisWithLLM(context.Background(), client, base, in)
+			if err != nil {
+				t.Fatalf("局部主张不合规不应导致整条回退：%v", err)
+			}
+			if diag.Source != "llm" || diag.MainIssue != "问题。" {
+				t.Errorf("应保留模型给出的主要问题并标记 llm：%+v", diag)
+			}
+			if len(diag.Claims) != len(base.Claims) {
+				t.Errorf("主张应沿用规则基线：got=%d base=%d", len(diag.Claims), len(base.Claims))
 			}
 		})
+	}
+}
+
+// 单个字段缺失时用规则基线补齐，其余模型字段照常采用。
+func TestAnalyzeDiagnosisWithLLMFillsMissingFieldFromBaseline(t *testing.T) {
+	in := demoInput(t)
+	base := Diagnose(in)
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, chatJSON(t, map[string]any{"mainIssue": "模型改写的主要问题"}))
+	})
+	defer srv.Close()
+	diag, err := AnalyzeDiagnosisWithLLM(context.Background(), client, base, in)
+	if err != nil {
+		t.Fatalf("缺失字段应回填基线而不是整条回退：%v", err)
+	}
+	if diag.MainIssue != "模型改写的主要问题" {
+		t.Errorf("应保留模型给出的字段：%q", diag.MainIssue)
+	}
+	if diag.Reasoning != base.Reasoning || diag.NextStep != base.NextStep {
+		t.Error("缺失字段应沿用规则基线")
+	}
+	if diag.Source != "llm" {
+		t.Errorf("应标记 llm：%s", diag.Source)
+	}
+}
+
+// 模型轻微改写学生原话（标点/少量字词差异）时仍按有效主张接受。
+func TestAnalyzeDiagnosisWithLLMAcceptsParaphrasedQuote(t *testing.T) {
+	in := demoInput(t)
+	base := Diagnose(in)
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, chatJSON(t, map[string]any{
+			"mainIssue": "问题。", "reasoning": "理由。", "nextStep": "下一步。",
+			"claims": []map[string]any{{
+				"quote": "我的模型准确率达到90，效果很好", "knowledgePoint": "指标", "status": "部分掌握",
+				"judgment": "判断", "nextQuestion": "你怎么看？",
+			}},
+		}))
+	})
+	defer srv.Close()
+	diag, err := AnalyzeDiagnosisWithLLM(context.Background(), client, base, in)
+	if err != nil {
+		t.Fatalf("改写过的原话应宽容匹配：%v", err)
+	}
+	if len(diag.Claims) == 0 || diag.Claims[0].Status != ClaimPartial {
+		t.Errorf("应接受轻微改写的引用并归一状态：%+v", diag.Claims)
 	}
 }
 
@@ -267,7 +332,6 @@ func TestGenerateHintWithLLMRejectsLeakageAndFabricatedNumbers(t *testing.T) {
 	req.Diagnosis.Claims = []Claim{{ID: "c1", KnowledgePoint: "类别不平衡下的召回率", Status: ClaimPartial}}
 	cases := []map[string]string{
 		{"content": "准确率只有 0.42，请先看 B 类？", "targetKnowledge": "召回率"},
-		{"content": "你应该直接计算召回率再重新评估模型。", "targetKnowledge": "召回率"},
 		{"content": "先做一次梯度裁剪，再看 B 类召回率是多少？", "targetKnowledge": "召回率"},
 	}
 	for i, payload := range cases {
@@ -279,6 +343,25 @@ func TestGenerateHintWithLLMRejectsLeakageAndFabricatedNumbers(t *testing.T) {
 		if err == nil {
 			t.Errorf("用例 %d 的不合规提示应被拒绝", i)
 		}
+	}
+}
+
+// 一级提示缺少问号时不回退：程序补齐问句并保留模型内容。
+func TestGenerateHintWithLLMRepairsMissingQuestionMark(t *testing.T) {
+	req, base := hintFixture()
+	req.Diagnosis.Claims = []Claim{{ID: "c1", KnowledgePoint: "类别不平衡下的召回率", Status: ClaimPartial}}
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatJSON(t, map[string]string{
+			"content": "你应该直接计算召回率再重新评估模型。", "targetKnowledge": "召回率",
+		})))
+	})
+	defer srv.Close()
+	got, err := GenerateHintWithLLM(context.Background(), client, req, base)
+	if err != nil {
+		t.Fatalf("缺少问号应自动补齐而不是回退：%v", err)
+	}
+	if got.Source != HintSourceLLM || !strings.ContainsAny(got.Content, "？?") {
+		t.Errorf("应保留模型提示并补齐问句：%+v", got)
 	}
 }
 
@@ -342,6 +425,33 @@ func TestAnalyzeRevisionWithLLMKeepsNoProgressGuard(t *testing.T) {
 	}
 	if !strings.Contains(res.Revision.Feedback, "教师") {
 		t.Errorf("达到阈值后反馈应提示教师介入：%q", res.Revision.Feedback)
+	}
+}
+
+// 进度中文写法、超长反馈与缺少分点都按软偏差处理：归一/截断/补齐，不整条回退。
+func TestAnalyzeRevisionWithLLMNormalizesSoftIssues(t *testing.T) {
+	req := RevisionRequest{Content: "我补充了采样点说明。", InitialExplanation: "原始解释。", TaskType: content.TaskGeneric}
+	base := AnalyzeRevision(req)
+	longFeedback := strings.Repeat("这次补充了采样点说明，", 120)
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, chatJSON(t, map[string]any{
+			"progress": "有进展", "feedback": longFeedback,
+			"points": []string{}, "addedPoints": []string{}, "stillMissing": []string{"仍需补充数值"},
+		}))
+	})
+	defer srv.Close()
+	res, err := AnalyzeRevisionWithLLM(context.Background(), client, req, base)
+	if err != nil {
+		t.Fatalf("软偏差不应触发回退：%v", err)
+	}
+	if res.Revision.Source != "llm" || res.Revision.Progress != "improved" {
+		t.Errorf("应归一中文进度为 improved：%+v", res.Revision)
+	}
+	if n := len([]rune(res.Revision.Feedback)); n > 700 {
+		t.Errorf("超长反馈应截断到 700 字内，实际 %d", n)
+	}
+	if len(res.Revision.Points) == 0 {
+		t.Error("缺少分点时应自动补一条兜底说明")
 	}
 }
 
@@ -478,6 +588,48 @@ func TestScoreTransferStateWithLLMUsesRubric(t *testing.T) {
 	}
 	if !strings.Contains(scored.ScoreSummary, "阈值调整") {
 		t.Errorf("应保存模型总结：%q", scored.ScoreSummary)
+	}
+}
+
+// 模型漏维度、写错原话引用、理由留空时局部补齐，不整题回退到规则评分。
+func TestScoreTransferStateWithLLMFillsMissingDimensions(t *testing.T) {
+	state := TransferState{
+		TaskType: content.TaskClassification, MaxScore: 6,
+		Rubric: []RubricDimRef{
+			{Code: "goal", Title: "识别错误代价", MaxScore: 2, Keywords: []string{"误判", "代价"}},
+			{Code: "metric", Title: "选择合适指标", MaxScore: 2, Keywords: []string{"精确率", "召回率"}},
+			{Code: "action", Title: "调整阈值", MaxScore: 2, Keywords: []string{"阈值", "调整"}},
+		},
+		Question: "应如何选择指标与调整阈值？", ExpectedPoints: []string{"说明指标"},
+	}
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, chatJSON(t, map[string]any{
+			"dimensions": []map[string]any{
+				{"code": "goal", "score": 2, "reason": "", "evidenceQuote": "答案中不存在的引用"},
+				{"code": "metric", "score": 1, "reason": "只提到了部分指标。"},
+				{"code": "extra", "score": 99, "reason": "多余的未知维度"},
+			},
+		}))
+	})
+	defer srv.Close()
+	answer := "我会先看误判代价，再调整阈值。"
+	scored, err := ScoreTransferStateWithLLM(context.Background(), client, state, answer)
+	if err != nil {
+		t.Fatalf("局部缺维度不应整题回退：%v", err)
+	}
+	if scored.ScoringSource != "llm" || len(scored.RubricFeedback) != 3 {
+		t.Fatalf("应保留模型来源并补齐 3 个维度：%+v", scored.RubricFeedback)
+	}
+	if scored.Score != 5 || scored.ScoreLabel != "5 / 6" {
+		t.Errorf("缺失维度应按要点词兜底得 2 分，总分应为 5：%+v", scored)
+	}
+	for _, fb := range scored.RubricFeedback {
+		if fb.Reason == "" {
+			t.Errorf("每个维度都应有评分理由：%+v", fb)
+		}
+	}
+	if scored.ScoreSummary == "" {
+		t.Error("空总结应补一条兜底说明")
 	}
 }
 

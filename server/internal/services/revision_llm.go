@@ -48,33 +48,45 @@ var revisionAssessCapability = CapabilitySpec[revisionAssessIn, revisionAssessOu
 		if err := unmarshalJSONBlock(raw, &out); err != nil {
 			return revisionAssessOut{}, fmt.Errorf("修正分析结果不是有效 JSON：%w", err)
 		}
-		out.Progress = strings.ToLower(strings.TrimSpace(out.Progress))
+		out.Progress = normalizeRevisionProgress(out.Progress)
 		return out, nil
 	},
 	Validate: func(in revisionAssessIn, out revisionAssessOut) error {
-		switch out.Progress {
-		case "improved", "partial", "none":
-		default:
-			return fmt.Errorf("修正进度只能是 improved、partial 或 none，实际 %q", out.Progress)
-		}
 		feedback := strings.TrimSpace(out.Feedback)
 		if feedback == "" {
 			return errors.New("修正反馈不能为空")
 		}
-		if len([]rune(feedback)) > 700 {
-			return errors.New("修正反馈过长，请控制在 700 字以内")
-		}
-		allowed := revisionAllowedNumbers(in.Req)
+		allowed := revisionAllowedNumbers(in.Req, in.Base.Revision.Feedback, strings.Join(in.Base.Revision.Points, " "))
 		for _, text := range append([]string{feedback, out.TeacherReason}, append(out.Points, append(out.AddedPoints, out.StillMissing...)...)...) {
 			if bad, _ := ungroundedNumber(text, allowed); bad != "" {
 				return fmt.Errorf("修正反馈引入了未提供的数值「%s」", bad)
 			}
 		}
-		if out.Progress == "improved" && len(cleanStrings(out.AddedPoints)) == 0 && len(cleanStrings(out.Points)) == 0 {
-			return errors.New("标记为有进展时必须说明新增证据要点")
-		}
 		return nil
 	},
+}
+
+// normalizeRevisionProgress 把中英文近义写法归一为 improved|partial|none；无法识别时返回空串，由调用方沿用规则基线。
+func normalizeRevisionProgress(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.NewReplacer("-", "_", " ", "_").Replace(s)
+	switch s {
+	case "improved", "improve", "有进展", "有推进", "明显改进", "明显推进", "已改进":
+		return "improved"
+	case "partial", "partly", "部分推进", "部分有进展", "部分":
+		return "partial"
+	case "none", "no_progress", "无进展", "没有进展", "未改进", "未推进":
+		return "none"
+	}
+	switch {
+	case strings.Contains(s, "improved") || strings.Contains(raw, "有进展") || strings.Contains(raw, "有推进"):
+		return "improved"
+	case strings.Contains(s, "partial") || strings.Contains(raw, "部分"):
+		return "partial"
+	case strings.Contains(s, "none") || strings.Contains(raw, "没有进展") || strings.Contains(raw, "无进展"):
+		return "none"
+	}
+	return ""
 }
 
 func revisionTaskType(req RevisionRequest) string {
@@ -98,16 +110,19 @@ func revisionPreviousFacts(req RevisionRequest) string {
 	return strings.TrimSpace(b.String())
 }
 
-func revisionAllowedNumbers(req RevisionRequest) map[string]bool {
+func revisionAllowedNumbers(req RevisionRequest, extraTexts ...string) map[string]bool {
 	allowed := allowedNumbers(req.Diagnosis, DiagnoseInput{Explanation: req.Content})
 	texts := []string{
 		req.InitialExplanation, req.Content, req.Diagnosis.MainIssue,
 		req.Diagnosis.Reasoning, req.Diagnosis.NextStep,
 	}
+	texts = append(texts, extraTexts...)
 	for _, rev := range req.Previous {
 		texts = append(texts, rev.Content, rev.Feedback)
+		texts = append(texts, rev.Points...)
 	}
 	if req.Evidence != nil {
+		texts = append(texts, EvidenceSummaryLines(*req.Evidence)...)
 		texts = append(texts, req.Evidence.Goal, req.Evidence.CoreClaim, req.Evidence.Method, req.Evidence.Data)
 		texts = append(texts, req.Evidence.NumericFacts...)
 		for _, kr := range req.Evidence.KeyResults {
@@ -117,11 +132,7 @@ func revisionAllowedNumbers(req RevisionRequest) map[string]bool {
 			texts = append(texts, cl.Text, cl.Quote)
 		}
 	}
-	for _, text := range texts {
-		for _, n := range numberPatternLLM.FindAllString(text, -1) {
-			allowed[n] = true
-		}
-	}
+	addTextNumberVariants(allowed, texts...)
 	return allowed
 }
 
@@ -173,13 +184,19 @@ func AnalyzeRevisionWithLLM(ctx context.Context, c *LLMClient, req RevisionReque
 	if state.MaxLevel == 0 {
 		state.MaxLevel = 3
 	}
-	progress := out.Progress
+	progress := normalizeRevisionProgress(out.Progress)
+	if progress == "" {
+		progress = base.Revision.Progress
+	}
+	if progress == "" {
+		progress = "none"
+	}
 	if progress == "none" {
 		state.NoProgressRounds++
 	} else {
 		state.NoProgressRounds = 0
 	}
-	feedback := strings.TrimSpace(out.Feedback)
+	feedback := truncate(strings.TrimSpace(out.Feedback), 699)
 	points := cleanStrings(out.Points)
 	added := cleanStrings(out.AddedPoints)
 	missing := cleanStrings(out.StillMissing)

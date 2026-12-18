@@ -75,6 +75,10 @@ var transferGenerateCapability = CapabilitySpec[transferGenerateIn, transferGene
 		if err := unmarshalJSONBlock(raw, &out); err != nil {
 			return transferGenerateOut{}, fmt.Errorf("迁移题生成结果不是有效 JSON：%w", err)
 		}
+		out.TaskType = normalizeTaskTypeCode(out.TaskType)
+		for i := range out.Rubric {
+			out.Rubric[i].Code = strings.ToLower(strings.TrimSpace(out.Rubric[i].Code))
+		}
 		return out, nil
 	},
 	Validate: func(in transferGenerateIn, out transferGenerateOut) error {
@@ -132,6 +136,28 @@ var transferGenerateCapability = CapabilitySpec[transferGenerateIn, transferGene
 	},
 }
 
+// normalizeTaskTypeCode 容忍模型把任务类型写成中文标签、大小写或连字符变体。
+func normalizeTaskTypeCode(raw string) string {
+	val := strings.TrimSpace(raw)
+	s := strings.ToLower(val)
+	s = strings.NewReplacer("-", "_", " ", "_").Replace(s)
+	if s == content.TaskGeneric {
+		return s
+	}
+	if _, ok := content.TaskTypeByCode(s); ok {
+		return s
+	}
+	for _, t := range content.TaskTypes {
+		if val != "" && (val == t.Label || strings.Contains(val, t.Label)) {
+			return t.Code
+		}
+	}
+	if strings.Contains(val, "通用") {
+		return content.TaskGeneric
+	}
+	return val
+}
+
 func joinOrNone(list []string) string {
 	cleaned := cleanStrings(list)
 	if len(cleaned) == 0 {
@@ -166,22 +192,21 @@ func GenerateTransferWithLLM(ctx context.Context, c *LLMClient, in GenerateInput
 			continue
 		}
 		state := transferStateFromLLM(in.TaskType, out)
-		maxSim, similarLabel, compared := transferSimilarity(state, usedTopics, examples, in.ReportContext)
-		state.SimilarityMax = maxSim
-		state.ComparedItems = compared
-		if similarLabel != "" {
-			state.DedupNote = fmt.Sprintf("与「%s」的最高字符二元组相似度为 %.2f，低于阈值 %.2f，判定为新题。",
-				similarLabel, maxSim, content.SimilarityThreshold)
+		sim := transferSimilarity(state, usedTopics, examples, in.ReportContext)
+		state.SimilarityMax = sim.Max
+		state.ComparedItems = sim.Compared
+		if sim.Label != "" {
+			state.DedupNote = fmt.Sprintf("与「%s」的最高字符二元组相似度为 %.2f，未达到判重阈值，判定为新题。", sim.Label, sim.Max)
 		} else {
 			state.DedupNote = fmt.Sprintf("未发现可对比的历史题或示例情境，相似度检查阈值 %.2f。", content.SimilarityThreshold)
 		}
-		if maxSim >= content.SimilarityThreshold && attempt == 0 {
-			retryHint = fmt.Sprintf("上一版与「%s」相似度达到 %.2f，超过阈值 %.2f；请更换完全不同的问题情境、对象与数据条件后重新生成。",
-				similarLabel, maxSim, content.SimilarityThreshold)
+		if sim.Blocking && attempt == 0 {
+			retryHint = fmt.Sprintf("上一版与「%s」相似度达到 %.2f，超过判重阈值；请更换完全不同的问题情境、对象与数据条件后重新生成。",
+				sim.BlockLabel, sim.BlockSim)
 			continue
 		}
-		if maxSim >= content.SimilarityThreshold {
-			lastErr = fmt.Errorf("模型生成的迁移题与「%s」相似度过高：%.2f", similarLabel, maxSim)
+		if sim.Blocking {
+			lastErr = fmt.Errorf("模型生成的迁移题与「%s」相似度过高：%.2f", sim.BlockLabel, sim.BlockSim)
 			continue
 		}
 		return state, nil
@@ -240,28 +265,38 @@ func transferStateFromLLM(taskType string, out transferGenerateOut) TransferStat
 	}
 }
 
-func transferSimilarity(state TransferState, usedTopics, examples []string, reportContext string) (float64, string, []string) {
+type transferSimilarityResult struct {
+	Max        float64
+	Label      string
+	Compared   []string
+	Blocking   bool
+	BlockSim   float64
+	BlockLabel string
+}
+
+func transferSimilarity(state TransferState, usedTopics, examples []string, reportContext string) transferSimilarityResult {
 	fields := []string{state.Topic + " " + state.Scenario, state.Context, state.Question}
 	type target struct {
-		label string
-		text  string
+		label     string
+		text      string
+		threshold float64
 	}
 	targets := make([]target, 0, len(usedTopics)+len(examples)+1)
 	for i, t := range usedTopics {
 		if strings.TrimSpace(t) != "" {
-			targets = append(targets, target{label: fmt.Sprintf("历史题目 #%d", i+1), text: t})
+			targets = append(targets, target{label: fmt.Sprintf("历史题目 #%d", i+1), text: t, threshold: content.SimilarityThreshold})
 		}
 	}
 	for i, t := range examples {
 		if strings.TrimSpace(t) != "" {
-			targets = append(targets, target{label: fmt.Sprintf("示例情境 #%d", i+1), text: t})
+			targets = append(targets, target{label: fmt.Sprintf("示例情境 #%d", i+1), text: t, threshold: content.SimilarityThreshold})
 		}
 	}
 	if strings.TrimSpace(reportContext) != "" {
-		targets = append(targets, target{label: "当前报告", text: truncate(reportContext, 1200)})
+		// 报告本身不是历史题目：迁移题本来就围绕同一实验，使用更高的判重阈值避免误杀。
+		targets = append(targets, target{label: "当前报告", text: truncate(reportContext, 1200), threshold: content.SimilarityThreshold + 0.2})
 	}
-	maxSim := 0.0
-	maxLabel := ""
+	result := transferSimilarityResult{}
 	compared := make([]string, 0, len(targets))
 	seen := map[string]bool{}
 	for _, tg := range targets {
@@ -271,16 +306,23 @@ func transferSimilarity(state TransferState, usedTopics, examples []string, repo
 		seen[tg.label] = true
 		compared = append(compared, tg.label)
 		for _, field := range fields {
-			if sim := content.Similarity(field, tg.text); sim > maxSim {
-				maxSim = sim
-				maxLabel = tg.label
+			sim := content.Similarity(field, tg.text)
+			if sim > result.Max {
+				result.Max = sim
+				result.Label = tg.label
+			}
+			if sim >= tg.threshold && sim > result.BlockSim {
+				result.Blocking = true
+				result.BlockSim = sim
+				result.BlockLabel = tg.label
 			}
 		}
 	}
 	if len(compared) > 12 {
 		compared = compared[:12]
 	}
-	return maxSim, maxLabel, compared
+	result.Compared = compared
+	return result
 }
 
 type transferScoreDimensionOut struct {
@@ -323,58 +365,54 @@ var transferScoreCapability = CapabilitySpec[transferScoreIn, transferScoreOut]{
 		if err := unmarshalJSONBlock(raw, &out); err != nil {
 			return transferScoreOut{}, fmt.Errorf("迁移题评分结果不是有效 JSON：%w", err)
 		}
+		for i := range out.Dimensions {
+			out.Dimensions[i].Code = strings.ToLower(strings.TrimSpace(out.Dimensions[i].Code))
+		}
 		return out, nil
 	},
 	Validate: func(in transferScoreIn, out transferScoreOut) error {
-		if len(out.Dimensions) != len(in.State.Rubric) {
-			return fmt.Errorf("评分维度数量应为 %d，实际 %d", len(in.State.Rubric), len(out.Dimensions))
+		if len(out.Dimensions) == 0 {
+			return errors.New("评分结果没有维度得分")
 		}
 		byCode := map[string]RubricDimRef{}
 		for _, dim := range in.State.Rubric {
-			byCode[dim.Code] = dim
+			byCode[strings.ToLower(strings.TrimSpace(dim.Code))] = dim
 		}
 		seen := map[string]bool{}
 		allowedNumbers := map[string]bool{}
-		addNums := func(text string) {
-			for _, n := range numberPatternLLM.FindAllString(text, -1) {
-				allowedNumbers[n] = true
-			}
+		texts := []string{
+			in.State.Topic, in.State.Scenario, in.State.KnowledgePoint, in.State.TaskTypeLabel,
+			in.State.Context, in.State.Question, in.State.AnswerRequirement, in.State.ReferenceAnswer, in.Answer,
 		}
-		addNums(in.State.Context)
-		addNums(in.State.Question)
-		addNums(in.State.AnswerRequirement)
-		addNums(in.State.ReferenceAnswer)
-		for _, s := range in.State.RequiredData {
-			addNums(s)
+		texts = append(texts, in.State.RequiredData...)
+		texts = append(texts, in.State.ExpectedPoints...)
+		for _, dim := range in.State.Rubric {
+			texts = append(texts, dim.Title, dim.Code)
+			texts = append(texts, dim.Keywords...)
 		}
-		for _, s := range in.State.ExpectedPoints {
-			addNums(s)
-		}
-		addNums(in.Answer)
+		addTextNumberVariants(allowedNumbers, texts...)
 		for i := 0; i <= in.State.MaxScore; i++ {
 			allowedNumbers[strconv.Itoa(i)] = true
 		}
+		validDims := 0
 		for _, d := range out.Dimensions {
 			code := strings.TrimSpace(d.Code)
 			dim, ok := byCode[code]
 			if !ok || seen[code] {
-				return fmt.Errorf("评分维度代码无效或重复：%q", d.Code)
+				// 忽略模型多写的未知/重复维度，缺失维度由规则要点词兜底补齐。
+				continue
 			}
 			seen[code] = true
+			validDims++
 			if d.Score < 0 || d.Score > dim.MaxScore {
 				return fmt.Errorf("维度 %s 分数 %d 超出 0—%d", code, d.Score, dim.MaxScore)
-			}
-			if strings.TrimSpace(d.Reason) == "" {
-				return fmt.Errorf("维度 %s 缺少评分理由", code)
 			}
 			if bad, _ := ungroundedNumber(d.Reason, allowedNumbers); bad != "" {
 				return fmt.Errorf("维度 %s 的评分理由引入了未提供的数值「%s」", code, bad)
 			}
-			quote := strings.TrimSpace(d.EvidenceQuote)
-			if quote != "" && len([]rune(normalizeForMatch(quote))) >= 2 &&
-				!strings.Contains(normalizeForMatch(in.Answer), normalizeForMatch(quote)) {
-				return errors.New("评分理由引用的学生原话在答案中找不到")
-			}
+		}
+		if validDims == 0 {
+			return errors.New("评分结果没有可识别的评分维度")
 		}
 		if bad, _ := ungroundedNumber(out.Summary, allowedNumbers); bad != "" {
 			return fmt.Errorf("评分总结引入了未提供的数值「%s」", bad)
@@ -403,7 +441,10 @@ func ScoreTransferStateWithLLM(ctx context.Context, c *LLMClient, state Transfer
 	}
 	byCode := map[string]transferScoreDimensionOut{}
 	for _, d := range out.Dimensions {
-		byCode[strings.TrimSpace(d.Code)] = d
+		code := strings.ToLower(strings.TrimSpace(d.Code))
+		if _, exists := byCode[code]; !exists {
+			byCode[code] = d
+		}
 	}
 	scored := state
 	scored.Answer = answer
@@ -413,15 +454,53 @@ func ScoreTransferStateWithLLM(ctx context.Context, c *LLMClient, state Transfer
 	scored.RubricFeedback = make([]RubricFeedback, 0, len(state.Rubric))
 	total := 0
 	missing := []string{}
+	matchedAll := []string{}
 	for _, dim := range state.Rubric {
-		d := byCode[dim.Code]
-		total += d.Score
-		if d.Score < dim.MaxScore {
+		d, ok := byCode[strings.ToLower(strings.TrimSpace(dim.Code))]
+		score := 0
+		reason := ""
+		matched := []string{}
+		if ok {
+			score = d.Score
+			if score < 0 {
+				score = 0
+			}
+			if score > dim.MaxScore {
+				score = dim.MaxScore
+			}
+			reason = strings.TrimSpace(d.Reason)
+		} else {
+			// 模型漏掉某个维度时，用该维度的要点词做确定性兜底评分，避免整题回退评分。
+			low := strings.ToLower(answer)
+			for _, kw := range dim.Keywords {
+				kw = strings.TrimSpace(kw)
+				if kw != "" && strings.Contains(low, strings.ToLower(kw)) {
+					score++
+					matched = append(matched, kw)
+				}
+			}
+			if score > dim.MaxScore {
+				score = dim.MaxScore
+			}
+			if score >= dim.MaxScore {
+				reason = "覆盖了该维度的全部评分要点。"
+			} else if score > 0 {
+				reason = "覆盖了部分评分要点：" + strings.Join(dedupe(matched), "、") + "。"
+			} else {
+				reason = "未覆盖该维度的评分要点。"
+			}
+		}
+		if reason == "" {
+			reason = "依据该维度要点给出评分。"
+		}
+		total += score
+		if score < dim.MaxScore {
 			missing = append(missing, dim.Title)
 		}
+		matchedAll = append(matchedAll, matched...)
 		scored.RubricFeedback = append(scored.RubricFeedback, RubricFeedback{
-			Code: dim.Code, Title: dim.Title, Score: d.Score, MaxScore: dim.MaxScore,
-			Reason: strings.TrimSpace(d.Reason), MatchedKeywords: []string{},
+			Code: dim.Code, Title: dim.Title, Score: score, MaxScore: dim.MaxScore,
+			Reason: reason, MatchedKeywords: nonNil(matched),
 		})
 	}
 	scored.Score = total
@@ -431,7 +510,10 @@ func ScoreTransferStateWithLLM(ctx context.Context, c *LLMClient, state Transfer
 		scored.MissingPoints = missing
 	}
 	scored.ScoreSummary = strings.TrimSpace(out.Summary)
-	scored.MatchedKeywords = []string{}
+	if scored.ScoreSummary == "" {
+		scored.ScoreSummary = fmt.Sprintf("本次得分 %d / %d，具体反馈见各维度。", total, state.MaxScore)
+	}
+	scored.MatchedKeywords = nonNil(dedupe(matchedAll))
 	scored.ScoringSource = "llm"
 	scored.Disclaimer = transferLLMScoringDisclaimer
 	scored = RevealReference(scored)

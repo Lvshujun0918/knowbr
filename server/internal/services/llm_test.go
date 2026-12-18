@@ -123,8 +123,8 @@ func TestEnhanceDiagnosisFallsBackOnBadResponses(t *testing.T) {
 		{"返回非 JSON 文本", func(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, chatBody("抱歉，我无法回答这个问题。"))
 		}},
-		{"JSON 结构不完整", func(w http.ResponseWriter, r *http.Request) {
-			fmt.Fprint(w, chatBody(`{"mainIssue":"唯一字段"}`))
+		{"返回空对象", func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, chatBody(`{}`))
 		}},
 		{"返回空 choices", func(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `{"choices":[]}`)
@@ -142,6 +142,29 @@ func TestEnhanceDiagnosisFallsBackOnBadResponses(t *testing.T) {
 				t.Error("回退时必须保留规则引擎的诊断结果")
 			}
 		})
+	}
+}
+
+// 个别字段缺失时用规则基线补齐，保留模型已给出的部分，不整条回退。
+func TestEnhanceDiagnosisFillsMissingFieldsFromBaseline(t *testing.T) {
+	diag := Diagnose(demoInput(t))
+	in := DiagnoseInput{Explanation: "准确率 90%，效果很好。"}
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, chatBody(`{"mainIssue":"模型改写的主要问题"}`))
+	})
+	defer srv.Close()
+	enhanced, err := client.EnhanceDiagnosis(context.Background(), diag, in, "sess-partial")
+	if err != nil {
+		t.Fatalf("缺失字段应回填基线而不是报错：%v", err)
+	}
+	if enhanced.MainIssue != "模型改写的主要问题" {
+		t.Errorf("应保留模型给出的字段：%q", enhanced.MainIssue)
+	}
+	if enhanced.Reasoning != diag.Reasoning || enhanced.NextStep != diag.NextStep {
+		t.Error("缺失字段应沿用规则基线")
+	}
+	if enhanced.Source != "llm" || !enhanced.LLMUsed {
+		t.Error("应标记模型参与")
 	}
 }
 
@@ -214,6 +237,72 @@ func TestAnswerQuestionAcceptsThousandsSeparatorFromReport(t *testing.T) {
 	req.Evidence = &EvidenceCard{NumericFacts: []string{"数据集包含 2,100 张六类云图图像"}}
 	if _, err := client.AnswerQuestion(context.Background(), req); err != nil {
 		t.Fatalf("证据卡里的 2,100 应允许回答写成 2100，实际被拦下：%v", err)
+	}
+}
+
+// 解析/校验失败时自动把错误反馈给模型做一次修复重试，而不是立刻回退规则模板。
+func TestEnhanceDiagnosisRepairsInvalidResponseOnRetry(t *testing.T) {
+	diag := Diagnose(demoInput(t))
+	in := DiagnoseInput{Explanation: "准确率 90%，效果很好。"}
+	var calls int32
+	var secondBody string
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if atomic.AddInt32(&calls, 1) == 1 {
+			fmt.Fprint(w, chatBody(`{}`))
+			return
+		}
+		secondBody = string(raw)
+		fmt.Fprint(w, chatBody(`{"mainIssue":"主要问题已修正","reasoning":"诊断理由已补全并足够具体","nextStep":"下一步建议已补全"}`))
+	})
+	defer srv.Close()
+	events := []CapabilityEvent{}
+	ctx := WithCapabilityObserver(context.Background(), func(ev CapabilityEvent) { events = append(events, ev) })
+	enhanced, err := client.EnhanceDiagnosis(ctx, diag, in, "sess-repair")
+	if err != nil {
+		t.Fatalf("第二次输出合规时应修复成功：%v", err)
+	}
+	if atomic.LoadInt32(&calls) != 2 {
+		t.Errorf("应调用 2 次（首次失败 + 修复重试），实际 %d 次", calls)
+	}
+	if enhanced.Source != "llm" || !enhanced.LLMUsed {
+		t.Errorf("修复成功后应标记为大模型诊断：%+v", enhanced)
+	}
+	if !strings.Contains(secondBody, "上一次输出") || !strings.Contains(secondBody, "未通过校验") {
+		t.Errorf("修复请求应带上上次输出与校验错误：%s", secondBody)
+	}
+	if len(events) != 1 || events[0].Error != "" {
+		t.Errorf("修复成功应只记一次无错误的能力事件：%+v", events)
+	}
+}
+
+func TestUnmarshalJSONBlockToleratesFenceAndTrailingBraces(t *testing.T) {
+	raw := "说明如下：\n```json\n{\"mainIssue\":\"问题\",\"reasoning\":\"理由\",\"nextStep\":\"下一步\"}\n```\n补充说明：{注意这不是 JSON}"
+	var out struct {
+		MainIssue string `json:"mainIssue"`
+		Reasoning string `json:"reasoning"`
+		NextStep  string `json:"nextStep"`
+	}
+	if err := unmarshalJSONBlock(raw, &out); err != nil {
+		t.Fatalf("应容忍代码块围栏与前后说明文字：%v", err)
+	}
+	if out.MainIssue != "问题" || out.NextStep != "下一步" {
+		t.Errorf("解析结果不对：%+v", out)
+	}
+}
+
+func TestEnhanceSummaryAcceptsShortResponse(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, chatBody("学生已理解指标口径。"))
+	})
+	defer srv.Close()
+	summary := Summary{TeacherSummary: "这是一份规则生成的较长学习摘要，包含提示与修正情况。"}
+	got, err := client.EnhanceSummary(context.Background(), summary, "sess-summary")
+	if err != nil {
+		t.Fatalf("偏短但有效的摘要不应触发回退：%v", err)
+	}
+	if got != "学生已理解指标口径。" {
+		t.Errorf("应保留模型摘要：%q", got)
 	}
 }
 
@@ -404,7 +493,7 @@ func TestEnhanceHintRejectsCrossTaskConcept(t *testing.T) {
 	}
 }
 
-func TestEnhanceHintRequiresQuestionAtLevel1(t *testing.T) {
+func TestEnhanceHintNormalizesMissingQuestionAtLevel1(t *testing.T) {
 	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(chatJSON(t, map[string]string{
 			"content": "你应该逐类计算召回率，然后重新评估模型。",
@@ -412,8 +501,31 @@ func TestEnhanceHintRequiresQuestionAtLevel1(t *testing.T) {
 	})
 	defer srv.Close()
 	req, base := hintFixture()
-	if _, err := client.EnhanceHint(context.Background(), req, base); err == nil {
-		t.Fatal("一级提示不是问句应被拒绝")
+	got, err := client.EnhanceHint(context.Background(), req, base)
+	if err != nil {
+		t.Fatalf("缺少问号属于格式偏差，应自动补齐而不是回退：%v", err)
+	}
+	if got.Source != HintSourceLLM || !strings.ContainsAny(got.Content, "？?") {
+		t.Errorf("应保留模型提示并补齐问句：%+v", got)
+	}
+}
+
+func TestEnhanceHintClampsOverlongContentWithoutFallback(t *testing.T) {
+	long := strings.Repeat("先观察混淆矩阵里每一类的样本去向并记录你的发现。", 30) + "？"
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatJSON(t, map[string]string{"content": long})))
+	})
+	defer srv.Close()
+	req, base := hintFixture()
+	got, err := client.EnhanceHint(context.Background(), req, base)
+	if err != nil {
+		t.Fatalf("超长提示应截断而不是回退：%v", err)
+	}
+	if got.Source != HintSourceLLM {
+		t.Errorf("应保留模型来源：%s", got.Source)
+	}
+	if n := len([]rune(got.Content)); n > hintLLMMaxRunes+10 {
+		t.Errorf("提示应被收敛到上限附近，实际 %d 字：%s", n, got.Content)
 	}
 }
 
@@ -455,6 +567,28 @@ func TestDecideWithLLMChoosesAmongPermitted(t *testing.T) {
 	}
 	if step.Action != AgentVerifyRevision {
 		t.Errorf("应按模型选择执行，实际 %s", step.Action)
+	}
+}
+
+func TestDecideWithLLMNormalizesActionLabelAndEmptyReason(t *testing.T) {
+	client, srv := testLLMClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(chatJSON(t, map[string]string{
+			"action": "给出下一级提示",
+			"reason": "",
+		})))
+	})
+	defer srv.Close()
+	in := agentFixture()
+	base := DecideNextAction(in)
+	step, err := client.DecideWithLLM(context.Background(), in, base)
+	if err != nil {
+		t.Fatalf("中文动作标签与空理由应自动归一，不应触发回退：%v", err)
+	}
+	if step.Action != AgentGiveHint || step.DecidedBy != AgentDecidedByLLM {
+		t.Errorf("动作应按标签归一为 give_hint 且来自模型：%+v", step)
+	}
+	if step.Reason == "" {
+		t.Errorf("空理由应沿用规则基线理由：%+v", step)
 	}
 }
 
