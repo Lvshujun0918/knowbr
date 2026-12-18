@@ -39,6 +39,14 @@ export interface SseProgress {
 
 export type ProgressHandler = (progress: SseProgress) => void
 
+export interface SseDelta {
+  capability?: string
+  text?: string
+  elapsedMs?: number
+}
+
+export type DeltaHandler = (delta: SseDelta) => void
+
 function networkError(): ApiError {
   return new ApiError(
     'NETWORK_ERROR',
@@ -86,6 +94,7 @@ async function requestStream<T>(
   path: string,
   init: RequestInit = {},
   onProgress?: ProgressHandler,
+  onDelta?: DeltaHandler,
 ): Promise<T> {
   const headers = new Headers(init.headers ?? {})
   headers.set('Accept', 'text/event-stream')
@@ -142,6 +151,14 @@ async function requestStream<T>(
         onProgress?.({
           stage: typeof data.stage === 'string' ? data.stage : undefined,
           message: typeof data.message === 'string' ? data.message : undefined,
+          elapsedMs: typeof data.elapsedMs === 'number' ? data.elapsedMs : undefined,
+        })
+      }
+    } else if (event === 'delta') {
+      if (isRecord(data)) {
+        onDelta?.({
+          capability: typeof data.capability === 'string' ? data.capability : undefined,
+          text: typeof data.text === 'string' ? data.text : undefined,
           elapsedMs: typeof data.elapsedMs === 'number' ? data.elapsedMs : undefined,
         })
       }
@@ -223,11 +240,12 @@ export const api = {
   getChat: (sessionId: string) =>
     request<ChatResponse>(`/api/sessions/${encodeURIComponent(sessionId)}/chat`),
 
-  postChat: (sessionId: string, message: string, onProgress?: ProgressHandler) =>
+  postChat: (sessionId: string, message: string, onProgress?: ProgressHandler, onDelta?: DeltaHandler) =>
     requestStream<ChatResponse>(
       `/api/sessions/${encodeURIComponent(sessionId)}/chat`,
       { method: 'POST', body: JSON.stringify({ message }) },
       onProgress,
+      onDelta,
     ),
 
   postChatAction: (
@@ -235,11 +253,13 @@ export const api = {
     action: 'hint' | 'revision' | 'transfer' | 'transfer_answer' | 'complete',
     payload: { content?: string; answer?: string } = {},
     onProgress?: ProgressHandler,
+    onDelta?: DeltaHandler,
   ) =>
     requestStream<ChatResponse>(
       `/api/sessions/${encodeURIComponent(sessionId)}/chat/action`,
       { method: 'POST', body: JSON.stringify({ action, ...payload }) },
       onProgress,
+      onDelta,
     ),
 
   exportSummary: (sessionId: string, format: 'md' | 'txt', onProgress?: ProgressHandler) =>

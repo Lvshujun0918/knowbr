@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +25,7 @@ func mockCapabilityLLM(t *testing.T) (*httptest.Server, *services.LLMClient) {
 				Role    string `json:"role"`
 				Content string `json:"content"`
 			} `json:"messages"`
+			Stream bool `json:"stream"`
 		}
 		_ = json.Unmarshal(raw, &req)
 		system := ""
@@ -68,6 +70,8 @@ func mockCapabilityLLM(t *testing.T) (*httptest.Server, *services.LLMClient) {
 					"nextQuestion": "这些数据能支持多大的范围？"
 				}]
 			}`
+		case strings.Contains(system, "只回答与当前实验任务相关的问题"):
+			content = "早晨的土壤湿度更高，因为北门花坛早晨 38.2、傍晚 31.5。"
 		case strings.Contains(system, "辅导助教") && strings.Contains(system, "分层提示"):
 			content = `{"targetClaimId":"llm-c1","targetKnowledge":"证据边界与测量条件","content":"报告表格里早晨与傍晚的湿度数据有什么差异？","why":"先引导你观察表格里的数值差异。"}`
 		case strings.Contains(system, "实验学习反馈助手"):
@@ -114,6 +118,27 @@ func mockCapabilityLLM(t *testing.T) (*httptest.Server, *services.LLMClient) {
 			content = "学生能够引用报告中的测量数据说明判断，并补充样本数量带来的局限；后续可继续练习测量条件与证据边界的表达，再接迁移任务。"
 		default:
 			content = "{}"
+		}
+		if req.Stream {
+			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+			runes := []rune(content)
+			mid := len(runes) / 2
+			if mid == 0 {
+				mid = len(runes)
+			}
+			for _, part := range []string{string(runes[:mid]), string(runes[mid:])} {
+				if part == "" {
+					continue
+				}
+				delta, _ := json.Marshal(map[string]any{
+					"choices": []map[string]any{{"delta": map[string]string{"content": part}}},
+				})
+				fmt.Fprintf(w, "data: %s\n\n", delta)
+			}
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+			fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":8,\"total_tokens\":20}}\n\n")
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			return
 		}
 		payload := map[string]any{
 			"choices": []map[string]any{

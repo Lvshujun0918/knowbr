@@ -30,6 +30,8 @@ const loadError = ref('')
 const actionError = ref('')
 const sending = ref(false)
 const progressText = ref('')
+const liveReply = ref('')
+const liveCapability = ref('')
 const exporting = ref<'' | 'md' | 'txt'>('')
 const input = ref('')
 const composerMode = ref<'ask' | 'revision'>('ask')
@@ -87,6 +89,22 @@ function applyResponse(res: ChatResponse): void {
   void nextTick(scrollToBottom)
 }
 
+function handleDelta(delta: { capability?: string; text?: string }): void {
+  if (!delta.text) return
+  const capability = delta.capability ?? ''
+  if (liveCapability.value !== capability) {
+    liveCapability.value = capability
+    liveReply.value = ''
+  }
+  liveReply.value += delta.text
+  void nextTick(scrollToBottom)
+}
+
+function clearLiveReply(): void {
+  liveReply.value = ''
+  liveCapability.value = ''
+}
+
 function agentDurationLabel(agent: ChatAgentInfo): string {
   const ms = agent.step.durationMs ?? 0
   return ms > 0 ? `${(ms / 1000).toFixed(1)}s` : '规则即时'
@@ -96,6 +114,7 @@ async function loadChat(): Promise<void> {
   loading.value = true
   loadError.value = ''
   lastAgent.value = null
+  clearLiveReply()
   try {
     const res = await api.getChat(props.id)
     applyResponse(res)
@@ -112,14 +131,16 @@ async function send(): Promise<void> {
   actionError.value = ''
   sending.value = true
   progressText.value = ''
+  clearLiveReply()
   const onProgress = (p: { message?: string }): void => {
     if (p.message) progressText.value = p.message
   }
   try {
     const res =
       composerMode.value === 'revision' && hasExplanation.value
-        ? await api.postChatAction(props.id, 'revision', { content: text }, onProgress)
-        : await api.postChat(props.id, text, onProgress)
+        ? await api.postChatAction(props.id, 'revision', { content: text }, onProgress, handleDelta)
+        : await api.postChat(props.id, text, onProgress, handleDelta)
+    clearLiveReply()
     applyResponse(res)
     input.value = ''
   } catch (err) {
@@ -127,6 +148,7 @@ async function send(): Promise<void> {
   } finally {
     sending.value = false
     progressText.value = ''
+    clearLiveReply()
   }
 }
 
@@ -138,16 +160,25 @@ async function runAction(
   actionError.value = ''
   sending.value = true
   progressText.value = ''
+  clearLiveReply()
   try {
-    const res = await api.postChatAction(props.id, action, payload, (progress) => {
-      if (progress.message) progressText.value = progress.message
-    })
+    const res = await api.postChatAction(
+      props.id,
+      action,
+      payload,
+      (progress) => {
+        if (progress.message) progressText.value = progress.message
+      },
+      handleDelta,
+    )
+    clearLiveReply()
     applyResponse(res)
   } catch (err) {
     actionError.value = err instanceof ApiError ? err.message : errorMessage(err)
   } finally {
     sending.value = false
     progressText.value = ''
+    clearLiveReply()
   }
 }
 
@@ -445,7 +476,11 @@ watch(
             </template>
           </div>
 
-          <p v-if="messages.length === 0" class="state-inline">还没有对话，先在下方开始吧。</p>
+          <div v-if="liveReply" class="chat-row chat-row--assistant">
+            <div class="chat-bubble chat-bubble--assistant live-reply">{{ liveReply }}<span class="live-cursor" aria-hidden="true"></span></div>
+          </div>
+
+          <p v-if="messages.length === 0 && !liveReply" class="state-inline">还没有对话，先在下方开始吧。</p>
         </div>
 
         <div v-if="actionError" class="chat-error" role="alert">{{ actionError }}</div>
@@ -666,6 +701,23 @@ watch(
 .chat-bubble--assistant {
   background: var(--c-surface-2);
   color: var(--c-ink);
+}
+.live-reply {
+  border-style: dashed;
+}
+.live-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  background: var(--c-primary);
+  animation: liveBlink 1s steps(1) infinite;
+}
+@keyframes liveBlink {
+  50% {
+    opacity: 0;
+  }
 }
 .msg-card {
   width: 100%;

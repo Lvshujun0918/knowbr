@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -122,10 +123,33 @@ type chatMessage struct {
 }
 
 type chatRequest struct {
-	Model       string        `json:"model"`
-	Messages    []chatMessage `json:"messages"`
-	Temperature float64       `json:"temperature"`
-	MaxTokens   int           `json:"max_tokens,omitempty"`
+	Model         string              `json:"model"`
+	Messages      []chatMessage       `json:"messages"`
+	Temperature   float64             `json:"temperature"`
+	MaxTokens     int                 `json:"max_tokens,omitempty"`
+	Stream        bool                `json:"stream,omitempty"`
+	StreamOptions *chatStreamOptions  `json:"stream_options,omitempty"`
+}
+
+type chatStreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
+}
+
+type chatStreamChunk struct {
+	Choices []struct {
+		Delta struct {
+			Content string `json:"content"`
+		} `json:"delta"`
+		FinishReason *string `json:"finish_reason"`
+	} `json:"choices"`
+	Usage *struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+		TotalTokens      int `json:"total_tokens"`
+	} `json:"usage"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
 }
 
 type chatResponse struct {
@@ -158,13 +182,8 @@ func retryableStatus(code int) bool {
 	return false
 }
 
-// Chat 调用 Chat Completions 接口，任何失败都会返回错误交由上层回退到规则模式。
-// 遇到限流或网关临时故障会按 llmRetryBackoff 重试；sessionID 用于填充额外请求头中的 {{session}} 占位符。
-func (c *LLMClient) Chat(ctx context.Context, system, user, sessionID string) (string, error) {
-	if !c.Available() {
-		return "", errors.New("未配置大模型 API Key，当前为规则模式")
-	}
-	body, err := json.Marshal(chatRequest{
+func (c *LLMClient) marshalChatRequest(system, user string, stream bool) ([]byte, error) {
+	req := chatRequest{
 		Model: c.cfg.Model,
 		Messages: []chatMessage{
 			{Role: "system", Content: system},
@@ -172,7 +191,25 @@ func (c *LLMClient) Chat(ctx context.Context, system, user, sessionID string) (s
 		},
 		Temperature: 0.2,
 		MaxTokens:   c.cfg.MaxTokens,
-	})
+	}
+	if stream {
+		req.Stream = true
+		req.StreamOptions = &chatStreamOptions{IncludeUsage: true}
+	}
+	return json.Marshal(req)
+}
+
+// Chat 调用 Chat Completions 接口，任何失败都会返回错误交由上层回退到规则模式。
+// 遇到限流或网关临时故障会按 llmRetryBackoff 重试；sessionID 用于填充额外请求头中的 {{session}} 占位符。
+// 上下文带 deltaEmitter 时改走 OpenAI 兼容的流式响应，把正文增量实时回调给 SSE。
+func (c *LLMClient) Chat(ctx context.Context, system, user, sessionID string) (string, error) {
+	if !c.Available() {
+		return "", errors.New("未配置大模型 API Key，当前为规则模式")
+	}
+	if emitter := deltaEmitterFromContext(ctx); emitter != nil {
+		return c.chatStream(ctx, system, user, sessionID, emitter)
+	}
+	body, err := c.marshalChatRequest(system, user, false)
 	if err != nil {
 		return "", err
 	}
@@ -193,6 +230,126 @@ func (c *LLMClient) Chat(ctx context.Context, system, user, sessionID string) (s
 		case <-time.After(llmRetryBackoff[attempt]):
 		}
 	}
+}
+
+// chatStream 请求流式 Chat Completions，逐段回调正文增量并累积完整内容；
+// 与 Chat 一样在遇到限流/网关临时故障时退避重试，但一旦已推送过正文就不再重试，避免重复显示。
+func (c *LLMClient) chatStream(ctx context.Context, system, user, sessionID string, onDelta func(string)) (string, error) {
+	body, err := c.marshalChatRequest(system, user, true)
+	if err != nil {
+		return "", err
+	}
+	var lastErr error
+	for attempt := 0; ; attempt++ {
+		content, usage, retryable, err := c.chatStreamOnce(ctx, body, sessionID, onDelta)
+		if err == nil {
+			c.recordUsage(ctx, usage)
+			return content, nil
+		}
+		lastErr = err
+		if !retryable || attempt >= len(llmRetryBackoff) {
+			return "", lastErr
+		}
+		select {
+		case <-ctx.Done():
+			return "", lastErr
+		case <-time.After(llmRetryBackoff[attempt]):
+		}
+	}
+}
+
+func (c *LLMClient) chatStreamOnce(ctx context.Context, body []byte, sessionID string, onDelta func(string)) (string, TokenUsage, bool, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.cfg.BaseURL+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return "", TokenUsage{}, false, err
+	}
+	c.applyRequestHeaders(req, sessionID)
+	resp, err := c.httpc.Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			return "", TokenUsage{}, false, fmt.Errorf("调用大模型接口超时：%w", err)
+		}
+		return "", TokenUsage{}, true, fmt.Errorf("调用大模型接口失败：%w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return "", TokenUsage{}, retryableStatus(resp.StatusCode), fmt.Errorf("大模型接口返回状态码 %d：%s", resp.StatusCode, truncate(string(raw), 200))
+	}
+	// 某些转发层会忽略 stream 参数直接返回完整 JSON，按非流式结果处理。
+	if !strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if err != nil {
+			return "", TokenUsage{}, false, err
+		}
+		content, usage, err := parseChatCompletion(raw)
+		if err == nil && onDelta != nil && content != "" {
+			onDelta(content)
+		}
+		return content, usage, false, err
+	}
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	var sb strings.Builder
+	var usage TokenUsage
+	emitted := false
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, ":") || strings.HasPrefix(line, "event:") {
+			continue
+		}
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "" {
+			continue
+		}
+		if data == "[DONE]" {
+			break
+		}
+		var chunk chatStreamChunk
+		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+			return "", TokenUsage{}, false, fmt.Errorf("大模型流式返回内容无法解析：%w", err)
+		}
+		if chunk.Error != nil {
+			return "", TokenUsage{}, false, errors.New("大模型接口报错：" + chunk.Error.Message)
+		}
+		if chunk.Usage != nil {
+			usage = TokenUsage{
+				PromptTokens:     chunk.Usage.PromptTokens,
+				CompletionTokens: chunk.Usage.CompletionTokens,
+				TotalTokens:      chunk.Usage.TotalTokens,
+			}
+			if usage.TotalTokens == 0 {
+				usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
+			}
+		}
+		for _, choice := range chunk.Choices {
+			text := choice.Delta.Content
+			if text == "" {
+				continue
+			}
+			emitted = true
+			sb.WriteString(text)
+			if onDelta != nil {
+				onDelta(text)
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			return "", TokenUsage{}, false, fmt.Errorf("调用大模型接口超时：%w", err)
+		}
+		return "", TokenUsage{}, !emitted, fmt.Errorf("读取大模型流式响应失败：%w", err)
+	}
+	content := strings.TrimSpace(sb.String())
+	if content == "" {
+		return "", TokenUsage{}, false, errors.New("大模型返回了空内容：推理过程可能占满输出上限，可调大 ZXQ_LLM_MAX_TOKENS 后重试")
+	}
+	return content, usage, false, nil
 }
 
 // chatOnce 发一次请求，返回正文与 token 用量，并告诉调用方这次失败是否值得重试。
@@ -220,19 +377,28 @@ func (c *LLMClient) chatOnce(ctx context.Context, body []byte, sessionID string)
 	if resp.StatusCode != http.StatusOK {
 		return "", TokenUsage{}, retryableStatus(resp.StatusCode), fmt.Errorf("大模型接口返回状态码 %d：%s", resp.StatusCode, truncate(string(raw), 200))
 	}
+	content, usage, err := parseChatCompletion(raw)
+	if err != nil {
+		return "", TokenUsage{}, false, err
+	}
+	return content, usage, false, nil
+}
+
+// parseChatCompletion 解析非流式 Chat Completions 响应。
+func parseChatCompletion(raw []byte) (string, TokenUsage, error) {
 	var parsed chatResponse
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "", TokenUsage{}, false, fmt.Errorf("大模型返回内容不是有效 JSON：%w", err)
+		return "", TokenUsage{}, fmt.Errorf("大模型返回内容不是有效 JSON：%w", err)
 	}
 	if parsed.Error != nil {
-		return "", TokenUsage{}, false, errors.New("大模型接口报错：" + parsed.Error.Message)
+		return "", TokenUsage{}, errors.New("大模型接口报错：" + parsed.Error.Message)
 	}
 	if len(parsed.Choices) == 0 {
-		return "", TokenUsage{}, false, errors.New("大模型没有返回任何内容")
+		return "", TokenUsage{}, errors.New("大模型没有返回任何内容")
 	}
 	content := strings.TrimSpace(parsed.Choices[0].Message.Content)
 	if content == "" {
-		return "", TokenUsage{}, false, errors.New("大模型返回了空内容：推理过程可能占满输出上限，可调大 ZXQ_LLM_MAX_TOKENS 后重试")
+		return "", TokenUsage{}, errors.New("大模型返回了空内容：推理过程可能占满输出上限，可调大 ZXQ_LLM_MAX_TOKENS 后重试")
 	}
 	var usage TokenUsage
 	if parsed.Usage != nil {
@@ -244,7 +410,7 @@ func (c *LLMClient) chatOnce(ctx context.Context, body []byte, sessionID string)
 			usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 		}
 	}
-	return content, usage, false, nil
+	return content, usage, nil
 }
 
 type diagnosisCapIn struct {
@@ -323,7 +489,7 @@ type summaryCapIn struct {
 }
 
 var summaryCapability = CapabilitySpec[summaryCapIn, string]{
-	Name: "summary.enhance", PromptID: PromptSummaryEnhance, PromptVersion: PromptVersionV1,
+	Name: "summary.enhance", PromptID: PromptSummaryEnhance, PromptVersion: PromptVersionV1, Stream: true,
 	SessionID: func(in summaryCapIn) string { return in.SessionID },
 	BuildVars: func(in summaryCapIn) map[string]any {
 		return map[string]any{"Facts": in.Summary.TeacherSummary}
@@ -501,7 +667,7 @@ type answerCapOut struct {
 }
 
 var answerCapability = CapabilitySpec[AskRequest, answerCapOut]{
-	Name: "ask.answer", PromptID: PromptAnswerQuestion, PromptVersion: PromptVersionV1,
+	Name: "ask.answer", PromptID: PromptAnswerQuestion, PromptVersion: PromptVersionV1, Stream: true,
 	BuildVars: func(req AskRequest) map[string]any {
 		return map[string]any{"Facts": buildAskFacts(req), "MaxRunes": askMaxRunes}
 	},

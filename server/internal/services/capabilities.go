@@ -145,7 +145,10 @@ type CapabilitySpec[In any, Out any] struct {
 	PromptID      string
 	PromptVersion string
 	Timeout       time.Duration
-	SessionID     func(In) string
+	// Stream 为 true 表示输出是可直接展示的纯文本，请求带 SSE 时按 token 流式推送；
+	// 结构化 JSON 能力保持非流式，避免把未校验的 JSON 原文或未通过校验的字段推到界面。
+	Stream    bool
+	SessionID func(In) string
 	BuildVars     func(In) map[string]any
 	Parse         func(raw string) (Out, error)
 	Validate      func(In, Out) error
@@ -198,6 +201,13 @@ func ExecuteCapability[In any, Out any](ctx context.Context, c *LLMClient, spec 
 		return out, err
 	}
 	ctx = withCallMeta(ctx, spec.Name, spec.PromptID, spec.PromptVersion)
+	if spec.Stream {
+		if handler := deltaHandlerFromContext(ctx); handler != nil {
+			ctx = withDeltaEmitter(ctx, func(text string) {
+				handler(spec.Name, text)
+			})
+		}
+	}
 	raw, err := c.Chat(ctx, system, user, sessionID)
 	if err != nil {
 		return out, err
