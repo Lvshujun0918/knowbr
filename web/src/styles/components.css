@@ -1129,6 +1129,15 @@
   text-align: center;
 }
 
+.home-cta__mark {
+  display: block;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 16px;
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
+}
+
 .home-cta__eyebrow {
   color: var(--c-primary);
   font-family: var(--font-mono);
@@ -1450,6 +1459,12 @@
 
   .home-cta {
     padding-top: 72px;
+  }
+
+  .home-cta__mark {
+    width: 42px;
+    height: 42px;
+    margin-bottom: 12px;
   }
 
 }

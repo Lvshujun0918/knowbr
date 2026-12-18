@@ -276,6 +276,7 @@ onMounted(() => {
     </section>
 
     <section class="home-cta" aria-labelledby="cta-title">
+      <img class="home-cta__mark" src="/favicon.svg?v=2" alt="" width="46" height="46" aria-hidden="true" />
       <p class="home-cta__eyebrow">知行桥</p>
       <h2 id="cta-title" class="section-title">从一份实验报告开始</h2>
       <p class="section-desc">上传一份实验报告，走完诊断、辅导与迁移测试。</p>
