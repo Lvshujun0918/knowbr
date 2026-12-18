@@ -33,9 +33,13 @@ const hasSideSections = computed(
           EVIDENCE CARD · 证据卡
         </p>
         <h3 class="evidence-card__title">{{ evidence.title || '未命名报告' }}</h3>
-        <p v-if="evidence.sourceName || evidence.reportChars" class="evidence-card__origin">
+        <p v-if="evidence.sourceName || evidence.reportChars || evidence.extractionSource" class="evidence-card__origin">
           <span v-if="evidence.sourceName"><UIcon name="i-lucide-file-text" aria-hidden="true" />{{ evidence.sourceName }}</span>
           <span v-if="evidence.reportChars">{{ evidence.reportChars }} 字符</span>
+          <span v-if="evidence.extractionSource" :title="evidence.extractionNote">
+            <UIcon name="i-lucide-sparkles" aria-hidden="true" />
+            {{ evidence.extractionSource === 'llm' ? '大模型抽取' : '规则抽取' }}
+          </span>
         </p>
       </div>
       <span class="tag tag--category evidence-card__profile">{{ evidence.profileLabel || '通用项目' }}</span>

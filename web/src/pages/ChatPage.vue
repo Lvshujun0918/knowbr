@@ -283,7 +283,7 @@ watch(
               <article class="msg-card msg-card--hint">
                 <header class="msg-card__head">
                   <span>第 {{ asHint(msg).level }} 级提示</span>
-                  <span class="msg-card__muted">{{ asHint(msg).source === 'llm' ? '大模型组织' : '规则模板' }}</span>
+                  <span class="msg-card__muted">{{ asHint(msg).source === 'llm' ? '大模型生成' : '规则模板' }}</span>
                 </header>
                 <div class="msg-card__main rich-text" v-html="rich(asHint(msg).content)"></div>
                 <div v-if="asHint(msg).why" class="msg-card__muted rich-text">
@@ -299,7 +299,9 @@ watch(
               <article class="msg-card">
                 <header class="msg-card__head">
                   <span>修正反馈</span>
-                  <span class="msg-card__muted">{{ revisionProgressLabel[asRevision(msg).revision?.progress] || asRevision(msg).revision?.progress }}</span>
+                  <span class="msg-card__muted">
+                    {{ asRevision(msg).revision?.source === 'llm' ? '大模型分析' : '规则证据组' }} · {{ revisionProgressLabel[asRevision(msg).revision?.progress] || asRevision(msg).revision?.progress }}
+                  </span>
                 </header>
                 <div class="msg-card__main rich-text" v-html="rich(asRevision(msg).revision?.feedback)"></div>
                 <ul v-if="(asRevision(msg).revision?.points ?? []).length > 0" class="msg-card__list">
@@ -350,8 +352,9 @@ watch(
               <article class="msg-card msg-card--transfer">
                 <header class="msg-card__head">
                   <span>迁移评分</span>
-                  <span class="msg-card__muted">{{ asTransfer(msg).scoreLabel }}</span>
+                  <span class="msg-card__muted">{{ asTransfer(msg).scoringSource === 'llm' ? '大模型评分' : '规则评分' }} · {{ asTransfer(msg).scoreLabel }}</span>
                 </header>
+                <p v-if="asTransfer(msg).scoreSummary" class="msg-card__text">{{ asTransfer(msg).scoreSummary }}</p>
                 <ul v-if="(asTransfer(msg).rubricFeedback ?? []).length > 0" class="msg-card__list">
                   <li v-for="f in asTransfer(msg).rubricFeedback ?? []" :key="f.code">
                     <strong>{{ f.score }} / {{ f.maxScore }}</strong>
