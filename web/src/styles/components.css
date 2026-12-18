@@ -145,6 +145,11 @@
   color: var(--c-ink-3);
 }
 
+.app-footer__version {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
 /* ---------- 页面容器与页头 ---------- */
 .page {
   max-width: var(--w-page);

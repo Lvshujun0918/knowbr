@@ -3,6 +3,7 @@ import { onMounted } from 'vue'
 import { RouterView, RouterLink, useRoute } from 'vue-router'
 import { ensureMeta } from './state'
 import { theme, toggleTheme } from './lib/theme'
+import { appVersionLabel, appVersionTitle } from './lib/version'
 
 const route = useRoute()
 
@@ -65,6 +66,7 @@ onMounted(() => {
       <footer class="app-footer">
         <div class="app-footer__inner">
           <span>知行桥 · 《人工智能基础（A）》教学演示系统</span>
+          <span class="app-footer__version" :title="appVersionTitle">{{ appVersionLabel }}</span>
         </div>
       </footer>
     </div>
