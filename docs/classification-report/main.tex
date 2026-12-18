@@ -1,0 +1,132 @@
+% !TeX program = xelatex
+% latexmk -xelatex -outdir=build main.tex
+\documentclass[UTF8,a4paper,zihao=-4,fontset=none]{ctexart}
+\usepackage[left=24mm,right=24mm,top=24mm,bottom=23mm,headheight=16pt,headsep=8mm,footskip=12mm]{geometry}
+\usepackage{amsmath,booktabs,tabularx,caption,fancyhdr,xcolor,listings}
+\usepackage[unicode,hidelinks,pdftitle={校园报修工单优先级三分类实验报告},pdfauthor={},pdfsubject={人工智能基础课程实验，教学模拟数据}]{hyperref}
+\setmainfont{TeX Gyre Termes}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{Latin Modern Mono}
+\IfFontExistsTF{FZShuSong-Z01S}{
+  \setCJKmainfont{FZShuSong-Z01S}[BoldFont=FZHei-B01S,ItalicFont=FZKai-Z03S]
+  \setCJKsansfont{FZHei-B01S}[AutoFakeBold=0.4]
+  \setCJKmonofont{FZFangSong-Z02S}
+}{\setCJKmainfont{Noto Serif CJK SC}\setCJKsansfont{Noto Sans CJK SC}\setCJKmonofont{Noto Sans Mono CJK SC}}
+\definecolor{ink}{HTML}{152F4A}
+\definecolor{navy}{HTML}{174E79}
+\definecolor{accent}{HTML}{006C71}
+\definecolor{muted}{HTML}{486175}
+\definecolor{paper}{HTML}{F0F5F8}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{navy}人工智能基础（A）\quad /\quad 机器学习实验}
+\fancyhead[R]{\small\sffamily\color{muted}分类模型评价}
+\fancyfoot[L]{\small\color{muted}教学模拟数据\quad ·\quad 脱敏演示版}
+\fancyfoot[R]{\sffamily\color{navy}\thepage\quad /\quad 3}
+\renewcommand{\headrulewidth}{0.45pt}
+\ctexset{section={format=\large\sffamily\bfseries\color{navy},name={,},number=\arabic{section},aftername=\quad,beforeskip=11pt,afterskip=6pt}}
+\captionsetup{hypcap=false,font=small,labelfont=bf,labelsep=quad,position=above,skip=5pt}
+\renewcommand\arraystretch{1.15}
+\newcolumntype{Y}{>{\centering\arraybackslash}X}
+\newcommand{\emphdata}[1]{\textcolor{accent}{\textbf{#1}}}
+\newcommand{\block}[1]{\par\medskip\noindent\begingroup\setlength{\fboxsep}{9pt}\colorbox{paper}{\parbox{\dimexpr\linewidth-2\fboxsep}{\small\color{ink}#1}}\endgroup\par}
+\newcommand{\tcaption}[1]{\par\smallskip\begingroup\captionof{table}{#1}\endgroup\nopagebreak}
+\setlength{\parskip}{3pt}\linespread{1.23}\raggedbottom
+\lstset{basicstyle=\ttfamily\fontsize{10.3pt}{13.3pt}\selectfont,columns=fullflexible,keepspaces=true,showstringspaces=false,language=Python,keywordstyle=\color{navy},backgroundcolor=\color{paper},frame=single,framerule=0pt,framesep=6pt,xleftmargin=7pt,xrightmargin=7pt,aboveskip=10pt,belowskip=6pt}
+\newcommand{\trefcaption}[2]{\par\smallskip\begingroup\captionof{table}{#1}\label{#2}\endgroup\nopagebreak}
+\begin{document}
+\begin{center}
+{\sffamily\bfseries\color{ink}\fontsize{21pt}{30pt}\selectfont 校园报修工单优先级三分类实验报告\par}
+\vspace{4pt}{\color{muted}类别不平衡条件下的决策树基线与逐类评价}
+\end{center}
+\block{\emphdata{摘\quad 要}\quad 校园报修平台每天接收大量常规维修申请，少量需要立即处置的工单也经由相同渠道提交。本实验用提交渠道预测工单优先级，在 1\,000 条模拟测试工单上取得了 90\% 的准确率，但 90 条加急工单和 10 条紧急工单全部进入常规队列。对照分组计数和混淆矩阵后，可以将错误定位到两个分支采用的多数类决策。}
+\section{实验目标与业务场景}
+同样一条“照明故障”的报修，可能只是自习室一盏灯损坏，也可能是整段楼梯突然断电。值班人员需要根据影响范围和处置时限安排维修顺序，系统则要在工单进入队列时给出一个优先级。
+
+本实验先考察一个容易取得的字段：工单来自线上自助提交，还是由值班台接听电话后转录。以人工判定的优先级为参照，检查按渠道分流的模型能找回多少加急和紧急工单。
+\tcaption{工单优先级与分流规则}
+\noindent\begin{tabularx}{\linewidth}{@{}lXl@{}}\toprule
+真实类别 & 模拟报修内容 & 处置方式 \\ \midrule
+A\quad 常规维修 & 阅览区有一盏台灯损坏，其他照明正常 & 进入日常排班 \\
+B\quad 加急维修 & 上课前投影设备失灵，教室即将使用 & 优先派单 \\
+C\quad 紧急处置 & 配电箱冒烟，附近仍有人员通行 & 立即通知值班人员 \\ \bottomrule
+\end{tabularx}
+\section{数据集与实验设计}
+表中的工单描述和各组频数均为教学构造，逐条样本只保留渠道编码及类别标签。训练集和测试集分别按表~\ref{tab:data} 的频数生成，两个集合采用相同的类别比例，测试集单独用于评价。
+\trefcaption{按提交渠道和优先级构造的样本数（条）}{tab:data}
+\noindent\begin{tabularx}{\linewidth}{@{}llYYYY@{}}\toprule
+样本集合 & 提交渠道 & A & B & C & 合计 \\ \midrule
+训练集 & 自助提交 & 2\,880 & 180 & 8 & 3\,068 \\
+训练集 & 值班转录 & 720 & 180 & 32 & 932 \\ \midrule
+测试集 & 自助提交 & 720 & 45 & 2 & 767 \\
+测试集 & 值班转录 & 180 & 45 & 8 & 233 \\ \bottomrule
+\end{tabularx}
+
+\medskip
+
+训练集共 4\,000 条，测试集共 1\,000 条，两个集合中的 A、B、C 类工单分别占 90\%、9\% 和 1\%。为单独检验提交渠道的作用，模型只读取渠道编码，报修描述用于解释各个类别的含义。
+\newpage
+\begingroup
+\renewcommand\arraystretch{1.07}
+\setlength{\abovedisplayskip}{5pt}\setlength{\belowdisplayskip}{5pt}
+\section{分类方法}
+将自助提交编码为 0，值班转录编码为 1，用深度为 1 的决策树按渠道分组。每个叶节点选择训练样本中出现次数最多的类别，对所有误分类赋予相同代价。
+\[
+ \widehat y(x)=\underset{k\in\{A,B,C\}}{\operatorname{arg\,max}}\; n_{xk},\qquad
+ n_{xk}=\sum_{i\in\mathcal T}\mathbf{1}\{x_i=x,\ y_i=k\}.
+\]
+其中，$\mathcal T$ 表示训练集，$n_{xk}$ 是渠道 $x$ 中真实标签为 $k$ 的工单数。自助提交组中 A 类占 $2\,880/3\,068\approx93.87\%$，值班转录组中 A 类占 $720/932\approx77.25\%$，所以两个叶节点都输出 A。
+\section{实验结果与混淆矩阵}
+表~\ref{tab:matrix} 的行表示工单的真实类别，列表示模型预测的类别。按列求和可以看到，常规队列收到 1\,000 条工单，加急和紧急队列均为空。
+\trefcaption{测试集混淆矩阵（条）}{tab:matrix}
+\noindent\begin{tabularx}{\linewidth}{@{}lYYYY@{}}\toprule
+真实类别 & 预测 A & 预测 B & 预测 C & 真实总数 \\ \midrule
+A\quad 常规维修 & \emphdata{900} & 0 & 0 & 900 \\
+B\quad 加急维修 & 90 & \emphdata{0} & 0 & 90 \\
+C\quad 紧急处置 & 10 & 0 & \emphdata{0} & 10 \\ \midrule
+预测总数 & 1\,000 & 0 & 0 & 1\,000 \\ \bottomrule
+\end{tabularx}
+\section{评价指标与计算}
+记 $M_{ij}$ 为真实类别 $i$ 被预测成 $j$ 的样本数。对任意类别 $k$，记第 $k$ 行总数为 $r_k$，第 $k$ 列总数为 $c_k$，则精确率、召回率和 F1 分数分别为
+\[
+ P_k=\frac{M_{kk}}{c_k},\qquad R_k=\frac{M_{kk}}{r_k},\qquad
+ F_{1,k}=\frac{2M_{kk}}{r_k+c_k}.
+\]
+B、C 两类的预测总数均为零，精确率在数学上未定义，表~\ref{tab:scores} 及汇总计算按零计。两类的真实样本数均为正，因此召回率为零直接反映了全部漏判的事实。
+\trefcaption{逐类评价与平均结果（数值保留三位小数）}{tab:scores}
+\noindent\begin{tabularx}{\linewidth}{@{}lYYYY@{}}\toprule
+类别或汇总方式 & 精确率 & 召回率 & F1 分数 & 样本数 \\ \midrule
+A\quad 常规维修 & 0.900 & 1.000 & 0.947 & 900 \\
+B\quad 加急维修 & 0.000 & 0.000 & 0.000 & 90 \\
+C\quad 紧急处置 & 0.000 & 0.000 & 0.000 & 10 \\ \midrule
+宏平均 & 0.300 & 0.333 & \emphdata{0.316} & 1\,000 \\
+按样本数加权 & 0.810 & 0.900 & 0.853 & 1\,000 \\ \bottomrule
+\end{tabularx}
+\par\endgroup
+\newpage
+\section{结果分析}
+测试集整体准确率为 $900/1\,000=90\%$，恰好等于常规工单所占比例。即使把渠道字段从输入中去掉，直接将每一条工单分到常规队列，也会得到相同的预测结果。
+
+以值班转录组为例，233 条测试工单里有 8 条紧急工单，占比约为 3.43\%，高于自助提交组的 $2/767\approx0.26\%$。渠道确实反映了紧急工单占比的差异，但模型在每个分支只保留得票最多的类别，最终把两组中全部 10 条紧急工单都交给了日常排班。
+
+加权 F1 按样本数分配权重，常规工单贡献了全部的 $0.9\times(18/19)\approx0.853$。宏平均 F1 给三类相同的权重，结果降到 $(18/19+0+0)/3\approx0.316$，两者的差距来自各类在汇总时所占的份额。
+\section{结论与改进方案}
+这棵树适合作为后续模型的比较基线，实际派单仍需人工核对紧急程度。下一次实验可在提交表单中加入影响范围、设备状态和安全风险等字段，固定测试工单，比较加入这些字段前后各类召回率的变化。
+
+评价时优先列出紧急工单的漏判条数，再检查常规工单被误送到紧急队列的数量，估计值班人员需要额外处理的告警。当前测试集只有 10 条紧急工单，每多识别一条，紧急类召回率就会上升 10 个百分点，复测时还需增加这一类的样本量。
+\section{复现实验}
+以下 Python 代码按表~\ref{tab:data} 的频数直接计算分支标签和混淆矩阵，运行时仅使用标准库。数组内的三个位置依次对应 A、B、C，输出顺序与表~\ref{tab:matrix} 一致。
+\begin{lstlisting}
+train = [(2880, 180, 8), (720, 180, 32)]
+test = [(720, 45, 2), (180, 45, 8)]
+leaf = [max(range(3), key=row.__getitem__) for row in train]
+M = [[0] * 3 for _ in range(3)]
+for pred, counts in zip(leaf, test):
+    for true, count in enumerate(counts):
+        M[true][pred] += count
+n = sum(map(sum, M))
+acc = sum(M[k][k] for k in range(3)) / n
+f1 = [2 * M[k][k] / (sum(M[k]) + sum(col))
+      for k, col in enumerate(zip(*M))]
+print(M, round(acc, 3), round(sum(f1) / 3, 3))
+\end{lstlisting}
+\end{document}
