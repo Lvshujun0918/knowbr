@@ -16,10 +16,7 @@ import (
 	"knowbr/server/internal/services"
 )
 
-const (
-	chatQuestionMaxRunes = 2000
-	chatAnswerTimeout    = 30 * time.Second
-)
+const chatQuestionMaxRunes = 2000
 
 func chatMessageDTO(m models.ChatMessage) models.ChatMessageDTO {
 	dto := models.ChatMessageDTO{
@@ -271,9 +268,7 @@ func (s *Server) recomputeDiagnosis(ctx context.Context, sess *models.Session, m
 	diag := services.Diagnose(input)
 	if s.llm.Available() {
 		services.ReportProgress(ctx, "diagnosis", "正在核对你的解释与报告证据…")
-		llmCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-		enhanced, err := services.AnalyzeDiagnosisWithLLM(llmCtx, s.llm, diag, input)
-		cancel()
+		enhanced, err := services.AnalyzeDiagnosisWithLLM(ctx, s.llm, diag, input)
 		if err != nil {
 			sess.LLMFallbackReason = truncateForColumn(err.Error(), 240)
 		} else {
@@ -307,9 +302,7 @@ func (s *Server) answerChatQuestion(ctx context.Context, sess *models.Session, q
 		return ruleAnswerQuestion(report, ev, question), nil
 	}
 	services.ReportProgress(ctx, "answer", "正在根据报告内容组织回答…")
-	askCtx, cancel := context.WithTimeout(ctx, chatAnswerTimeout)
-	defer cancel()
-	return s.llm.AnswerQuestion(askCtx, services.AskRequest{
+	return s.llm.AnswerQuestion(ctx, services.AskRequest{
 		Question:    question,
 		TaskType:    diag.TaskType,
 		Diagnosis:   diag,
@@ -443,9 +436,7 @@ func (s *Server) chatActionRevision(c *gin.Context, sess *models.Session, conten
 	res := services.AnalyzeRevision(req)
 	if s.llm.Available() {
 		services.ReportProgress(ctx, "revision", "正在分析修正解释是否有所推进…")
-		llmCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-		llmRes, err := services.AnalyzeRevisionWithLLM(llmCtx, s.llm, req, res)
-		cancel()
+		llmRes, err := services.AnalyzeRevisionWithLLM(ctx, s.llm, req, res)
 		if err != nil {
 			log.Printf("大模型分析修正失败，沿用规则判断：%v", err)
 		} else {

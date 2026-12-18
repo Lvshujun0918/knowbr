@@ -282,6 +282,9 @@ func (c *LLMClient) chatStreamOnce(ctx context.Context, body []byte, sessionID s
 	if !strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return "", TokenUsage{}, false, fmt.Errorf("调用大模型接口超时：%w", err)
+			}
 			return "", TokenUsage{}, false, err
 		}
 		content, usage, err := parseChatCompletion(raw)
@@ -372,6 +375,9 @@ func (c *LLMClient) chatOnce(ctx context.Context, body []byte, sessionID string)
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", TokenUsage{}, false, fmt.Errorf("调用大模型接口超时：%w", err)
+		}
 		return "", TokenUsage{}, false, err
 	}
 	if resp.StatusCode != http.StatusOK {

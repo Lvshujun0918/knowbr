@@ -97,3 +97,36 @@ func TestExecuteCapabilityRunsValidators(t *testing.T) {
 		t.Fatal("包含未提供数值的回答应被 Validate 拦下")
 	}
 }
+
+// 能力默认超时不应截断调大的单次调用超时；单次调用超时更短时仍以其为准。
+func TestCapabilityTimeoutHonorsClientTimeout(t *testing.T) {
+	slowServer := func(delay time.Duration) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(delay)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"模型完成了一次较慢的摘要增强。"}}]}`))
+		}))
+	}
+	ctx := context.Background()
+
+	capWithSpecTimeout := summaryCapability
+	capWithSpecTimeout.Timeout = 50 * time.Millisecond
+	srvSlow := slowServer(150 * time.Millisecond)
+	defer srvSlow.Close()
+	client := NewLLMClient(LLMConfig{Enabled: true, BaseURL: srvSlow.URL, APIKey: "k", Model: "mock", Timeout: 2 * time.Second})
+	if _, err := ExecuteCapability(ctx, client, capWithSpecTimeout, summaryCapIn{Summary: Summary{TeacherSummary: "摘要"}}); err != nil {
+		t.Fatalf("调用耗时超过能力默认预算但未超过配置超时时不应失败：%v", err)
+	}
+
+	capWithSpecTimeout.Timeout = 5 * time.Second
+	srvVerySlow := slowServer(400 * time.Millisecond)
+	defer srvVerySlow.Close()
+	client = NewLLMClient(LLMConfig{Enabled: true, BaseURL: srvVerySlow.URL, APIKey: "k", Model: "mock", Timeout: 60 * time.Millisecond})
+	start := time.Now()
+	if _, err := ExecuteCapability(ctx, client, capWithSpecTimeout, summaryCapIn{Summary: Summary{TeacherSummary: "摘要"}}); err == nil {
+		t.Fatal("超过单次调用超时应返回错误")
+	}
+	if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
+		t.Errorf("能力调用未被单次调用超时限制，耗时 %v", elapsed)
+	}
+}

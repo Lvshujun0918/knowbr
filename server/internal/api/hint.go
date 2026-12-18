@@ -5,14 +5,10 @@ import (
 	"log"
 	"strconv"
 	"strings"
-	"time"
 
 	"knowbr/server/internal/models"
 	"knowbr/server/internal/services"
 )
-
-// hintLLMTimeout 是改写一条提示的等待上限；超时就先用模板文本，别让学生干等。
-const hintLLMTimeout = 20 * time.Second
 
 // buildHint 生成一条提示：先跑规则模板得到等级、状态与兜底文本；
 // 配置大模型时由模型在三级策略约束下选择目标主张与知识点并生成提示，
@@ -72,9 +68,7 @@ func (s *Server) buildHint(ctx context.Context, sess *models.Session, level int,
 	}
 
 	services.ReportProgress(ctx, "hint", "正在生成第 "+strconv.Itoa(level)+" 级提示…")
-	llmCtx, cancel := context.WithTimeout(ctx, hintLLMTimeout)
-	defer cancel()
-	enhanced, err := services.GenerateHintWithLLM(llmCtx, s.llm, req, hint)
+	enhanced, err := services.GenerateHintWithLLM(ctx, s.llm, req, hint)
 	if err != nil {
 		log.Printf("大模型生成提示失败，沿用规则模板：%v", err)
 		return hint, newState, nil

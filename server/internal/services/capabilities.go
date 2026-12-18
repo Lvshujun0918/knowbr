@@ -205,9 +205,14 @@ func ExecuteCapability[In any, Out any](ctx context.Context, c *LLMClient, spec 
 	if c == nil || !c.Available() {
 		return out, errors.New("未配置大模型 API Key")
 	}
-	if spec.Timeout > 0 {
+	// 能力预算至少覆盖配置的单次调用超时，避免调大 ZXQ_LLM_TIMEOUT_SECONDS 后仍被默认值截断。
+	timeout := spec.Timeout
+	if c.cfg.Timeout > timeout {
+		timeout = c.cfg.Timeout
+	}
+	if timeout > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, spec.Timeout)
+		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
 	vars := map[string]any{}
