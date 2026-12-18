@@ -76,6 +76,7 @@
 - `keyResults`: `[{ label, value, source? }]`
 - `limitations`、`openQuestions`、`outline`、`evidenceTypes`: `[{ code, label }]`、`missing`
 - `numericFacts`、`classLabels?`、`matrixValues?`、`metrics?`（仅报告包含分类矩阵时按需出现）
+- 配置大模型时额外返回：`claims`（核心声明与原文摘录）、`artifacts`、`fieldAnchors`（字段→章节/原文摘录）、`extractionSource`（`llm|rule`）、`extractionModel`、`extractionPrompt`、`extractionNote`、`warnings`；`keyResults` 中每项带 `quote?` / `section?` 锚点
 
 ### POST /api/materials/:id/sessions
 创建会话并进入对话工作台。演示材料创建的会话 `session.isDemo = true`，初始 `mode = "demo"` 并带 `dataNotice`；普通材料走规则/模型模式。
@@ -116,10 +117,17 @@
 
 返回：`{ ok: true, session: Session, messages: ChatMessage[], agent: { step: AgentStep, executed: boolean, note: string, fallbacks: AgentFallback[], usage: TokenUsage } }`。
 
-对话动作全部由智能体动作层处理并落库：`hint`、`transfer`、`complete` 是学生显式请求的动作（`agent.step.action` 分别为 `give_hint`、`advance_transfer`、`complete`，`executed=true`）；`revision` 在规则分析修正后由智能体继续判断下一步并自动执行可执行动作（如给出下一级提示）；`transfer_answer` 在评分后记录智能体建议。未配置大模型或当前状态只有一种合规动作时使用规则引擎且不产生回退；配置大模型且存在多个合法动作时按 `eino-react → single-shot → rule` 引擎链决策并记录引擎、耗时、token 与回退。错误按统一错误信封返回（如未作答先请求参考答案会被拒绝）。
+对话动作全部由智能体动作层处理并落库：`hint`、`transfer`、`complete` 是学生显式请求的动作（`agent.step.action` 分别为 `give_hint`、`advance_transfer`、`complete`，`executed=true`）；`revision` 在分析修正后由智能体继续判断下一步并自动执行可执行动作（如给出下一级提示）；`transfer_answer` 在评分后记录智能体建议。未配置大模型或当前状态只有一种合规动作时使用规则引擎且不产生回退；配置大模型且存在多个合法动作时按 `eino-react → single-shot → rule` 引擎链决策并记录引擎、耗时、token 与回退。
+
+配置大模型时的能力调用：
+- `POST /api/sessions` 相关上传/解析阶段由 `evidence.extract` 按章节分块抽取证据卡（每字段带章节/原文锚点与数字校验，失败回退规则抽取）。
+- 首条对话由 `diagnosis.analyze` 基于证据卡锚点重新核对学生主张，回写 `claims`、类别、主要问题与下一步。
+- `hint` 由 `hint.generate` 在三级策略约束下选择目标知识点并生成提示；`revision` 由 `revision.assess` 判断 progress 与缺口（连续无进展计数与教师介入阈值仍由程序维护）。
+- `transfer` 由 `transfer.generate` 生成新情境题、评分维度与参考答案（相似度去重，失败回退规则题库）；`transfer_answer` 由 `transfer.score` 逐维评分（失败回退维度要点词规则评分）；作答前 `referenceAnswer`/`expectedPoints` 不返回前端。
+- 所有模型能力调用（含失败）以 `kind=capability`、`engine=llm`、`action` 为能力动作（`extract_evidence`/`analyze_diagnosis`/`generate_hint`/`assess_revision`/`generate_transfer`/`score_transfer`/`enhance_summary` 等）写入 `agent_runs`，带 promptId/version、耗时与 token。错误按统一错误信封返回（如未作答先请求参考答案会被拒绝）。
 
 ### GET /api/sessions/:id/agent/runs?limit=20
-返回该会话最近的决策运行记录：`{ ok: true, runs: AgentRun[] }`，`limit` 上限 100。每条 `AgentRun` 包含 `traceId`、`engine`、`engineLabel`、`decidedBy`、`action`、`actionLabel`、`durationMs`、`promptTokens`、`completionTokens`、`totalTokens`、`fallbacks`、`fallbackReason`、`toolCalls`、`decision`、`actionExecuted`、`actionNote`、`promptId`、`promptVersion`。教师视图的 `agentQuality` 与记录行的 `lastRun` 来自同一份记录。
+返回该会话最近的智能体运行记录：`{ ok: true, runs: AgentRun[] }`，`limit` 上限 100。每条 `AgentRun` 包含 `kind`（`decision|capability`）、`traceId`、`engine`、`engineLabel`、`decidedBy`、`action`、`actionLabel`、`durationMs`、`promptTokens`、`completionTokens`、`totalTokens`、`fallbacks`、`fallbackReason`、`toolCalls`、`decision`、`actionExecuted`、`actionNote`、`promptId`、`promptVersion`。查询某会话时返回决策运行与该会话内的模型能力运行（材料上传阶段的证据抽取以材料 ID 记录）。教师视图的 `agentQuality` 与记录行的 `lastRun` 来自同一份记录。
 
 ### GET /api/sessions/:id/export?format=md|txt&download=1
 导出当前学习摘要；`format` 默认 `md`，`download=1` 时带附件下载头。
@@ -162,7 +170,7 @@
 }
 ```
 
-`byTaskType` 只对已有记录计数；没有用过提示或没有作答迁移题的记录，对应平均字段保持 0 并在界面显示「—」。`agentQuality` 只统计本机 `agent_runs` 中已保存的决策运行；对话工作台产生的每次决策都会计入，`byEngine` 按引擎分组，`recentFallbacks` 最多列出最近 5 条触发回退的运行。
+`byTaskType` 只对已有记录计数；没有用过提示或没有作答迁移题的记录，对应平均字段保持 0 并在界面显示「—」。`agentQuality` 统计本机 `agent_runs` 中已保存的决策运行与模型能力运行（`kind=capability`）；`byEngine` 按引擎分组（模型能力运行归入 `llm`），`recentFallbacks` 最多列出最近 5 条触发回退的运行。
 
 ### POST /api/teacher/records/:id/review
 请求：`{ "verdict": "agree|partly|disagree", "note": "500 字以内备注" }`。
